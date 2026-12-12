@@ -6,15 +6,26 @@ namespace GameLibrary
 {
     internal class Program
     {
+        const int Capacity = 100;
+
         static void Main(string[] args)
         {
             Console.OutputEncoding = Encoding.UTF8;
             Console.InputEncoding = Encoding.UTF8;
             CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
 
-            const int Capacity = 100;
-            double[] values = new double[Capacity];
+            // Паралельні масиви головної сутності "Гра"
+            int[] ids = new int[Capacity];
+            string[] titles = new string[Capacity];
+            string[] studios = new string[Capacity];
+            int[] genreIds = new int[Capacity];
+            int[] releaseYears = new int[Capacity];
+            double[] prices = new double[Capacity];
+            int[] hoursPlayed = new int[Capacity];
+            int[] ratings = new int[Capacity];
+
             int count = 0;
+            int nextId = 1;
 
             bool running = true;
 
@@ -27,11 +38,21 @@ namespace GameLibrary
                 switch (choice)
                 {
                     case "1":
-                        ShowAbout();
+                        ShowGames(ids, titles, studios, genreIds, releaseYears, prices, hoursPlayed, ratings, count);
                         Pause();
                         break;
 
                     case "2":
+                        AddGame(ids, titles, studios, genreIds, releaseYears, prices, hoursPlayed, ratings, ref count, ref nextId);
+                        Pause();
+                        break;
+
+                    case "3":
+                        ShowAbout();
+                        Pause();
+                        break;
+
+                    case "4":
                         double from = ReadDouble("Введіть початок (10–100): ", 10, 100);
                         double to = ReadDouble("Введіть кінець: ", from, 100);
                         double step = ReadDouble("Введіть крок (0.1–100): ", 0.1, 100);
@@ -40,7 +61,7 @@ namespace GameLibrary
                         Pause();
                         break;
 
-                    case "3":
+                    case "5":
                         int rows = ReadInt("Введіть кількість рядків (1–20): ", 1, 20);
                         int cols = ReadInt("Введіть кількість стовпців (1–20): ", 1, 20);
 
@@ -48,57 +69,22 @@ namespace GameLibrary
                         Pause();
                         break;
 
-                    case "4":
-                    case "5":
                     case "6":
                     case "7":
                     case "8":
                     case "9":
+                    case "10":
+                    case "11":
                         ShowNotImplemented();
                         Pause();
                         break;
 
-                    case "10":
-                        if (count == Capacity)
-                        {
-                            Console.WriteLine("Місця більше немає.");
-                        }
-                        else
-                        {
-                            double newValue = ReadDouble("Введіть нове значення: ", 0, 1000000);
-                            AddValue(values, ref count, newValue, Capacity);
-
-                            Console.WriteLine("Значення додано.");
-                            Console.WriteLine("Кількість елементів: " + count);
-                        }
-                        Pause();
-                        break;
-
-                    case "11":
-                        if (count == 0)
-                        {
-                            Console.WriteLine("Масив порожній. Немає чого видаляти.");
-                        }
-                        else
-                        {
-                            ShowValues(values, count);
-                            int number = ReadInt("Введіть номер елемента для видалення: ", 1, count);
-                            RemoveAt(values, ref count, number - 1);
-                        }
-                        Pause();
-                        break;
-
                     case "12":
-                        ShowStatistics(values, count);
+                        SeedTestGames(ids, titles, studios, genreIds, releaseYears, prices, hoursPlayed, ratings, ref count, ref nextId);
                         Pause();
                         break;
 
                     case "13":
-                        ShowValues(values, count);
-                        Pause();
-                        break;
-
-                    case "14":
                         ShowPassingDemo();
                         Pause();
                         break;
@@ -116,25 +102,24 @@ namespace GameLibrary
             }
         }
 
-        // Виведення меню
+        // Головне меню
         static void ShowMenu()
         {
             Console.WriteLine("=== Бібліотека комп'ютерних ігор ===");
             Console.WriteLine("Користувач: Леонід");
-            Console.WriteLine("1 — показати інформацію про проєкт");
-            Console.WriteLine("2 — табулювання функції");
-            Console.WriteLine("3 — зведена таблиця на два входи");
-            Console.WriteLine("4 — змінити запис");
-            Console.WriteLine("5 — видалити запис");
-            Console.WriteLine("6 — зведена статистика");
-            Console.WriteLine("7 — зберегти у файл");
-            Console.WriteLine("8 — завантажити з файлу");
-            Console.WriteLine("9 — експорт у CSV");
-            Console.WriteLine("10 — додати значення");
-            Console.WriteLine("11 — видалити значення за номером");
-            Console.WriteLine("12 — показати статистику масиву");
-            Console.WriteLine("13 — показати всі значення масиву");
-            Console.WriteLine("14 — демонстрація передавання параметрів");
+            Console.WriteLine("1 — показати всі записи");
+            Console.WriteLine("2 — додати запис");
+            Console.WriteLine("3 — показати інформацію про проєкт");
+            Console.WriteLine("4 — табулювання функції");
+            Console.WriteLine("5 — зведена таблиця на два входи");
+            Console.WriteLine("6 — змінити запис");
+            Console.WriteLine("7 — видалити запис");
+            Console.WriteLine("8 — зведена статистика");
+            Console.WriteLine("9 — зберегти у файл");
+            Console.WriteLine("10 — завантажити з файлу");
+            Console.WriteLine("11 — експорт у CSV");
+            Console.WriteLine("12 — заповнити тестовими даними (6 ігор)");
+            Console.WriteLine("13 — демонстрація передавання параметрів");
             Console.WriteLine("0 — вихід");
             Console.Write("Ваш вибір: ");
         }
@@ -147,6 +132,172 @@ namespace GameLibrary
             Console.Clear();
         }
 
+        // Додавання нового запису гри у паралельні масиви
+        static void AddGame(
+            int[] ids,
+            string[] titles,
+            string[] studios,
+            int[] genreIds,
+            int[] releaseYears,
+            double[] prices,
+            int[] hoursPlayed,
+            int[] ratings,
+            ref int count,
+            ref int nextId)
+        {
+            if (count == Capacity)
+            {
+                Console.WriteLine("Сховище заповнене, видаліть щось зайве.");
+                return;
+            }
+
+            Console.WriteLine("=== Додавання нової гри ===");
+            string title = ReadText("Назва гри: ");
+            string studio = ReadText("Студія-розробник: ");
+            int genreId = ReadInt("Код жанру (1-RPG, 2-Action, 3-Strategy, 4-MOBA, 5-Horror, 6-Indie): ", 1, 6);
+            int year = ReadInt("Рік виходу (1970–2026): ", 1970, 2026);
+            double price = ReadDouble("Ціна, грн (0–20000): ", 0, 20000);
+            int hours = ReadInt("Годин награно (0–100000): ", 0, 100000);
+            int rating = ReadInt("Оцінка (1–10): ", 1, 10);
+
+            ids[count] = nextId;
+            titles[count] = title;
+            studios[count] = studio;
+            genreIds[count] = genreId;
+            releaseYears[count] = year;
+            prices[count] = price;
+            hoursPlayed[count] = hours;
+            ratings[count] = rating;
+
+            count++;
+            nextId++;
+
+            Console.WriteLine($"Додано гру №{ids[count - 1]}: «{titles[count - 1]}».");
+        }
+
+        // Виведення всіх записів таблицею та підсумків теми
+        static void ShowGames(
+            int[] ids,
+            string[] titles,
+            string[] studios,
+            int[] genreIds,
+            int[] releaseYears,
+            double[] prices,
+            int[] hoursPlayed,
+            int[] ratings,
+            int count)
+        {
+            Console.WriteLine("=== Бібліотека ігор ===");
+
+            if (count == 0)
+            {
+                Console.WriteLine("Записів поки немає.");
+                return;
+            }
+
+            Console.WriteLine(
+                $"{"№",4} {"Назва",-24} {"Студія",-18} {"Жанр",5} {"Рік",6} {"Ціна, грн",11} {"Годин",7} {"Оцінка",7}");
+            Console.WriteLine(new string('-', 88));
+
+            for (int i = 0; i < count; i++)
+            {
+                Console.WriteLine(
+                    $"{ids[i],4} {titles[i],-24} {studios[i],-18} {genreIds[i],5} {releaseYears[i],6} {prices[i],11:F2} {hoursPlayed[i],7} {ratings[i],7}");
+            }
+
+            Console.WriteLine(new string('-', 88));
+            Console.WriteLine($"Записів: {count}.");
+
+            // Рівень Б: розрахунок підсумкових величин окремим методом без виведення всередині
+            CalculateLibraryTotals(prices, hoursPlayed, count, out double totalSpent, out int totalHours);
+            Console.WriteLine($"Загальні витрати на бібліотеку: {totalSpent:F2} грн");
+            Console.WriteLine($"Загальна кількість награних годин: {totalHours} год");
+        }
+
+        // Рівень Б: обчислення загальних витрат і награних годин (нічого не виводить у консоль)
+        static void CalculateLibraryTotals(double[] prices, int[] hoursPlayed, int count, out double totalSpent, out int totalHours)
+        {
+            totalSpent = 0;
+            totalHours = 0;
+
+            if (count == 0)
+            {
+                return;
+            }
+
+            for (int i = 0; i < count; i++)
+            {
+                totalSpent += prices[i];
+                totalHours += hoursPlayed[i];
+            }
+        }
+
+        // Тестове заповнення 6 готовими записами ігор
+        static void SeedTestGames(
+            int[] ids,
+            string[] titles,
+            string[] studios,
+            int[] genreIds,
+            int[] releaseYears,
+            double[] prices,
+            int[] hoursPlayed,
+            int[] ratings,
+            ref int count,
+            ref int nextId)
+        {
+            string[] sampleTitles =
+            {
+                "The Witcher 3",
+                "Dota 2",
+                "Dead by Daylight",
+                "Cyberpunk 2077",
+                "S.T.A.L.K.E.R. 2",
+                "Hades"
+            };
+
+            string[] sampleStudios =
+            {
+                "CD Projekt Red",
+                "Valve",
+                "Behaviour",
+                "CD Projekt Red",
+                "GSC Game World",
+                "Supergiant Games"
+            };
+
+            int[] sampleGenres = { 1, 4, 5, 1, 2, 6 };
+            int[] sampleYears = { 2015, 2013, 2016, 2020, 2024, 2020 };
+            double[] samplePrices = { 899.00, 0.00, 429.00, 1099.00, 1399.00, 515.00 };
+            int[] sampleHours = { 185, 1420, 96, 130, 74, 65 };
+            int[] sampleRatings = { 10, 9, 8, 9, 9, 10 };
+
+            int added = 0;
+
+            for (int i = 0; i < sampleTitles.Length; i++)
+            {
+                if (count == Capacity)
+                {
+                    Console.WriteLine("Сховище заповнене, додано лише частину тестових записів.");
+                    break;
+                }
+
+                ids[count] = nextId;
+                titles[count] = sampleTitles[i];
+                studios[count] = sampleStudios[i];
+                genreIds[count] = sampleGenres[i];
+                releaseYears[count] = sampleYears[i];
+                prices[count] = samplePrices[i];
+                hoursPlayed[count] = sampleHours[i];
+                ratings[count] = sampleRatings[i];
+
+                count++;
+                nextId++;
+                added++;
+            }
+
+            Console.WriteLine($"Додано тестових записів: {added}. Усього в бібліотеці: {count}.");
+        }
+
         // Інформація про проєкт
         static void ShowAbout()
         {
@@ -154,15 +305,9 @@ namespace GameLibrary
             Console.WriteLine("Тема: Бібліотека комп'ютерних ігор");
             Console.WriteLine("Головна сутність: Гра");
             Console.WriteLine("Довідник: Жанр");
-            Console.WriteLine("Код (int)");
-            Console.WriteLine("Назва (string)");
-            Console.WriteLine("Студія (string)");
-            Console.WriteLine("Код жанру (int)");
-            Console.WriteLine("Рік виходу (int)");
-            Console.WriteLine("Ціна (double)");
-            Console.WriteLine("Годин награно (int)");
-            Console.WriteLine("Оцінка (int)");
-            Console.WriteLine("Підсумок: витрати та години за жанрами");
+            Console.WriteLine("Поля: Код (int), Назва (string), Студія (string), Код жанру (int),");
+            Console.WriteLine("      Рік виходу (int), Ціна (double), Годин награно (int), Оцінка (int)");
+            Console.WriteLine("Підсумок: загальні витрати та награні години");
         }
 
         // Обчислення вартості однієї години гри
@@ -242,117 +387,6 @@ namespace GameLibrary
             Console.WriteLine($"{grandTotal,12:F0}");
         }
 
-        // Додавання значення до масиву з оновленням лічильника через ref
-        static void AddValue(double[] values, ref int count, double newValue, int capacity)
-        {
-            if (count == capacity)
-            {
-                Console.WriteLine("Місця більше немає.");
-                return;
-            }
-
-            values[count] = newValue;
-            count++;
-        }
-
-        // Виведення масиву з номерами
-        static void ShowValues(double[] values, int count)
-        {
-            Console.WriteLine("=== Список значень ===");
-
-            if (count == 0)
-            {
-                Console.WriteLine("Масив порожній.");
-                return;
-            }
-
-            Console.WriteLine($"{"Номер",10}{"Значення",15}");
-
-            for (int i = 0; i < count; i++)
-            {
-                Console.WriteLine($"{i + 1,10}{values[i],15:F2}");
-            }
-
-            Console.WriteLine("Кількість елементів: " + count);
-        }
-
-        // Видалення елемента зі зсувом вліво
-        static void RemoveAt(double[] values, ref int count, int index)
-        {
-            if (index < 0 || index >= count)
-            {
-                Console.WriteLine("Неправильний номер елемента.");
-                return;
-            }
-
-            for (int i = index; i < count - 1; i++)
-            {
-                values[i] = values[i + 1];
-            }
-
-            count--;
-
-            Console.WriteLine("Елемент видалено.");
-            Console.WriteLine("Кількість елементів: " + count);
-        }
-
-        // Обчислення суми та середнього через out
-        static void Statistics(double[] values, int count, out double sum, out double average)
-        {
-            sum = 0;
-
-            for (int i = 0; i < count; i++)
-            {
-                sum += values[i];
-            }
-
-            average = count > 0 ? sum / count : 0;
-        }
-
-        // Пошук максимального значення та його індексу через out
-        static void FindMax(double[] values, int count, out double max, out int maxIndex)
-        {
-            max = 0;
-            maxIndex = -1;
-
-            if (count == 0)
-            {
-                return;
-            }
-
-            max = values[0];
-            maxIndex = 0;
-
-            for (int i = 1; i < count; i++)
-            {
-                if (values[i] > max)
-                {
-                    max = values[i];
-                    maxIndex = i;
-                }
-            }
-        }
-
-        // Виведення статистики
-        static void ShowStatistics(double[] values, int count)
-        {
-            if (count == 0)
-            {
-                Console.WriteLine("Масив порожній. Немає статистики.");
-                return;
-            }
-
-            Statistics(values, count, out double sum, out double average);
-            FindMax(values, count, out double max, out int maxIndex);
-
-            Console.WriteLine("=== Статистика масиву ===");
-            Console.WriteLine("Кількість елементів: " + count);
-            Console.WriteLine($"Сума: {sum:F2}");
-            Console.WriteLine($"Середнє значення: {average:F2}");
-            Console.WriteLine($"Максимальне значення: {max:F2}");
-            Console.WriteLine($"Номер максимального елемента: {maxIndex + 1}");
-        }
-
         // Демонстрація передавання int за значенням
         static void ChangeNumber(int number)
         {
@@ -385,6 +419,23 @@ namespace GameLibrary
             Console.WriteLine("До виклику методу: " + numbers[0]);
             ChangeArray(numbers);
             Console.WriteLine("Після виклику методу: " + numbers[0]);
+        }
+
+        // Зчитування непорожнього текстового рядка
+        static string ReadText(string prompt)
+        {
+            while (true)
+            {
+                Console.Write(prompt);
+                string? input = Console.ReadLine();
+
+                if (!string.IsNullOrWhiteSpace(input))
+                {
+                    return input.Trim();
+                }
+
+                Console.WriteLine("Помилка: рядок не може бути порожнім.");
+            }
         }
 
         // Введення дійсного числа
