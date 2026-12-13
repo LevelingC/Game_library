@@ -16,7 +16,7 @@ namespace GameLibrary
             Console.InputEncoding = Encoding.UTF8;
             CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
 
-            // Паралельні масиви головної сутності "Гра"
+            // Паралельні масиви фіксованої довжини головної сутності "Гра"
             int[] ids = new int[Capacity];
             string[] titles = new string[Capacity];
             string[] studios = new string[Capacity];
@@ -29,7 +29,7 @@ namespace GameLibrary
             int count = 0;
             int nextId = 1;
 
-            // Паралельні масиви другої сутності — довідника "Жанр"
+            // Паралельні масиви фіксованої довжини другої сутності — довідника "Жанр"
             int[] catIds = new int[CatCapacity];
             string[] catNames = new string[CatCapacity];
             bool[] catActive = new bool[CatCapacity];
@@ -74,7 +74,7 @@ namespace GameLibrary
                         break;
 
                     case "6":
-                        ShowGridMenu(ids, genreIds, prices, ratings, count, catIds, catNames, catCount);
+                        ShowGridMenu(genreIds, prices, ratings, count, catIds, catNames, catCount);
                         Pause();
                         break;
 
@@ -96,7 +96,7 @@ namespace GameLibrary
                         break;
 
                     case "12":
-                        SeedTestGames(ids, titles, studios, genreIds, releaseYears, prices, hoursPlayed, ratings, ref count, ref nextId);
+                        SeedTestGames(ids, titles, studios, genreIds, releaseYears, prices, hoursPlayed, ratings, ref count, ref nextId, catIds, catNames, catCount);
                         Pause();
                         break;
 
@@ -149,10 +149,138 @@ namespace GameLibrary
         }
 
         // ==========================================
+        // ОБРОБКА РЯДКІВ, ПЕРЕВІРКА ТА ФОРМАТУВАННЯ
+        // ==========================================
+
+        // Прибирає пробіли по краях та стискає повторні пробіли до одного
+        static string Normalize(string? input)
+        {
+            if (string.IsNullOrWhiteSpace(input))
+            {
+                return string.Empty;
+            }
+
+            string result = input.Trim();
+            while (result.Contains("  "))
+            {
+                result = result.Replace("  ", " ");
+            }
+
+            return result;
+        }
+
+        // Перевіряє довжину, наявність щонайменше 2 літер і допустимі символи (літери, пробіл, '-', '\'')
+        static bool IsValidTextField(string value, int minLen, int maxLen, out string errorMessage)
+        {
+            errorMessage = string.Empty;
+
+            if (value.Length < minLen)
+            {
+                errorMessage = $"Помилка: потрібно щонайменше {minLen} символи.";
+                return false;
+            }
+
+            if (value.Length > maxLen)
+            {
+                errorMessage = $"Помилка: не більше {maxLen} символів.";
+                return false;
+            }
+
+            int letterCount = 0;
+
+            for (int i = 0; i < value.Length; i++)
+            {
+                char c = value[i];
+                bool allowed = char.IsLetter(c) || c == ' ' || c == '-' || c == '\'' || c == '’';
+
+                if (!allowed)
+                {
+                    errorMessage = "Помилка: дозволені лише літери, пробіли, дефіс (-) та апостроф (').";
+                    return false;
+                }
+
+                if (char.IsLetter(c))
+                {
+                    letterCount++;
+                }
+            }
+
+            if (letterCount < 2)
+            {
+                errorMessage = "Помилка: текст повинен містити щонайменше дві літери.";
+                return false;
+            }
+
+            return true;
+        }
+
+        // Зчитує нормалізований та перевірений за змістом текстовий рядок
+        static string ReadValidatedText(string prompt, int minLen, int maxLen)
+        {
+            while (true)
+            {
+                Console.Write(prompt);
+                string normalized = Normalize(Console.ReadLine());
+
+                if (IsValidTextField(normalized, minLen, maxLen, out string error))
+                {
+                    return normalized;
+                }
+
+                Console.WriteLine(error);
+            }
+        }
+
+        // Зчитує необов'язковий текстовий рядок (Enter залишає поточне значення)
+        static string ReadOptionalValidatedText(string prompt, int minLen, int maxLen, string currentValue)
+        {
+            while (true)
+            {
+                Console.Write(prompt);
+                string? raw = Console.ReadLine();
+
+                if (string.IsNullOrWhiteSpace(raw))
+                {
+                    return currentValue;
+                }
+
+                string normalized = Normalize(raw);
+                if (IsValidTextField(normalized, minLen, maxLen, out string error))
+                {
+                    return normalized;
+                }
+
+                Console.WriteLine(error);
+            }
+        }
+
+        // Доповнює короткий рядок пробілами або обрізає задовгий до width із символом '…'
+        static string Fit(string? value, int width)
+        {
+            if (width <= 0)
+            {
+                return string.Empty;
+            }
+
+            string safe = Normalize(value);
+
+            if (safe.Length <= width)
+            {
+                return safe.PadRight(width);
+            }
+
+            if (width == 1)
+            {
+                return "…";
+            }
+
+            return safe.Substring(0, width - 1) + "…";
+        }
+
+        // ==========================================
         // ДОВІДНИК ЖАНРІВ (ДРУГА СУТНІСТЬ)
         // ==========================================
 
-        // Початкове заповнення базових жанрів
         static void SeedDefaultCategories(
             int[] catIds,
             string[] catNames,
@@ -165,14 +293,13 @@ namespace GameLibrary
             for (int i = 0; i < defaults.Length && catCount < CatCapacity; i++)
             {
                 catIds[catCount] = nextCatId;
-                catNames[catCount] = defaults[i];
+                catNames[catCount] = Normalize(defaults[i]);
                 catActive[catCount] = true;
                 catCount++;
                 nextCatId++;
             }
         }
 
-        // Пошук індексу позиції довідника за її кодом (ID)
         static int FindCategoryIndexById(int[] catIds, int catCount, int id)
         {
             for (int i = 0; i < catCount; i++)
@@ -186,7 +313,6 @@ namespace GameLibrary
             return -1;
         }
 
-        // Переклад коду категорії в назву (повертає "(невідома)", якщо код не знайдено)
         static string GetCategoryNameById(int[] catIds, string[] catNames, int catCount, int id)
         {
             int index = FindCategoryIndexById(catIds, catCount, id);
@@ -198,7 +324,6 @@ namespace GameLibrary
             return catNames[index];
         }
 
-        // Підменю роботи з довідником жанрів
         static void ManageCategories(
             int[] catIds,
             string[] catNames,
@@ -227,7 +352,6 @@ namespace GameLibrary
             }
         }
 
-        // Виведення позицій довідника з позначкою активності
         static void ShowCategories(
             int[] catIds,
             string[] catNames,
@@ -253,7 +377,7 @@ namespace GameLibrary
                 }
 
                 string status = catActive[i] ? "активний" : "вимкнений";
-                Console.WriteLine($"{catIds[i],5} {catNames[i],-22} {status,-12}");
+                Console.WriteLine($"{catIds[i],5} {Fit(catNames[i], 22)} {status,-12}");
                 shown++;
             }
 
@@ -263,7 +387,6 @@ namespace GameLibrary
             }
         }
 
-        // Додавання позиції довідника з перевіркою унікальності назви без урахування регістру
         static void AddCategory(
             int[] catIds,
             string[] catNames,
@@ -277,7 +400,7 @@ namespace GameLibrary
                 return;
             }
 
-            string name = ReadText("Введіть назву нового жанру: ");
+            string name = ReadValidatedText("Введіть назву нового жанру: ", 2, 30);
             string normalizedNew = name.ToLower();
 
             for (int i = 0; i < catCount; i++)
@@ -298,7 +421,6 @@ namespace GameLibrary
             Console.WriteLine($"Додано жанр №{catIds[catCount - 1]}: «{catNames[catCount - 1]}».");
         }
 
-        // Вимкнення або увімкнення позиції довідника (без фізичного видалення)
         static void ToggleCategoryActive(
             int[] catIds,
             string[] catNames,
@@ -328,7 +450,6 @@ namespace GameLibrary
             Console.WriteLine($"Жанр №{catIds[index]} («{catNames[index]}») тепер позначено як {stateText}.");
         }
 
-        // Вибір активної категорії під час додавання або редагування гри
         static int SelectActiveCategory(
             int[] catIds,
             string[] catNames,
@@ -404,7 +525,6 @@ namespace GameLibrary
         // ==========================================
 
         static void ShowGridMenu(
-            int[] ids,
             int[] genreIds,
             double[] prices,
             int[] ratings,
@@ -424,7 +544,6 @@ namespace GameLibrary
             ShowSummaryGrid(grid, catNames, catCount, sumByPrice);
         }
 
-        // Побудова двовимірного масиву [catCount, 10] без виведення в консоль
         static double[,] BuildSummaryGrid(
             int[] genreIds,
             double[] prices,
@@ -439,7 +558,7 @@ namespace GameLibrary
             for (int k = 0; k < count; k++)
             {
                 int row = FindCategoryIndexById(catIds, catCount, genreIds[k]);
-                int col = ratings[k] - 1; // оцінка 1..10 -> індекс 0..9
+                int col = ratings[k] - 1;
 
                 if (row >= 0 && col >= 0 && col < RatingCols)
                 {
@@ -450,7 +569,6 @@ namespace GameLibrary
             return grid;
         }
 
-        // Виведення зведеної таблиці, підсумків по краях і перевірки сум рядків/стовпців
         static void ShowSummaryGrid(
             double[,] grid,
             string[] catNames,
@@ -485,12 +603,11 @@ namespace GameLibrary
             double[] colTotals = new double[cols];
             double rowTotalsSum = 0;
 
-            // Обхід по рядках і стовпцях
             for (int i = 0; i < rows; i++)
             {
                 double rowTotal = 0;
                 string label = i < catNames.Length ? catNames[i] : "(жанр)";
-                Console.Write($"{label,-15}");
+                Console.Write(Fit(label, 15));
 
                 for (int j = 0; j < cols; j++)
                 {
@@ -498,7 +615,7 @@ namespace GameLibrary
                     rowTotal += val;
                     colTotals[j] += val;
 
-                    string formatted = sumByPrice ? $"{val:F0}" : $"{val:F0}";
+                    string formatted = $"{val:F0}";
                     Console.Write(formatted.PadLeft(cellWidth));
                 }
 
@@ -514,7 +631,7 @@ namespace GameLibrary
             for (int j = 0; j < cols; j++)
             {
                 colTotalsSum += colTotals[j];
-                string colTotStr = sumByPrice ? $"{colTotals[j]:F0}" : $"{colTotals[j]:F0}";
+                string colTotStr = $"{colTotals[j]:F0}";
                 Console.Write(colTotStr.PadLeft(cellWidth));
             }
 
@@ -531,7 +648,7 @@ namespace GameLibrary
         }
 
         // ==========================================
-        // ПОШУК, ЗМІНА ТА ВИДАЛЕННЯ ЗАПИСІВ
+        // ПЕРЕГЛЯД, ПОШУК ТА ЗМІНА ЗАПИСІВ
         // ==========================================
 
         static int FindIndexById(int[] ids, int count, int id)
@@ -547,11 +664,20 @@ namespace GameLibrary
             return -1;
         }
 
-        static void PrintGamesHeader()
+        static void PrintGamesHeader(bool showMatchedColumn = false)
         {
-            Console.WriteLine(
-                $"{"№",4} {"Назва",-22} {"Студія",-16} {"Жанр",-12} {"Рік",5} {"Ціна, грн",11} {"Годин",7} {"Оцінка",7}");
-            Console.WriteLine(new string('-', 94));
+            if (showMatchedColumn)
+            {
+                Console.WriteLine(
+                    $"{"№",4} {"Назва",-22} {"Студія",-16} {"Жанр",-12} {"Рік",5} {"Ціна, грн",11} {"Годин",7} {"Оцінка",7} {"Збіг у полях",-24}");
+                Console.WriteLine(new string('-', 119));
+            }
+            else
+            {
+                Console.WriteLine(
+                    $"{"№",4} {"Назва",-22} {"Студія",-16} {"Жанр",-12} {"Рік",5} {"Ціна, грн",11} {"Годин",7} {"Оцінка",7}");
+                Console.WriteLine(new string('-', 94));
+            }
         }
 
         static void PrintGameRow(
@@ -566,13 +692,92 @@ namespace GameLibrary
             int i,
             int[] catIds,
             string[] catNames,
-            int catCount)
+            int catCount,
+            string? matchedFields = null)
         {
             string genreName = GetCategoryNameById(catIds, catNames, catCount, genreIds[i]);
-            Console.WriteLine(
-                $"{ids[i],4} {titles[i],-22} {studios[i],-16} {genreName,-12} {releaseYears[i],5} {prices[i],11:F2} {hoursPlayed[i],7} {ratings[i],7}");
+
+            if (matchedFields != null)
+            {
+                Console.WriteLine(
+                    $"{ids[i],4} {Fit(titles[i], 22)} {Fit(studios[i], 16)} {Fit(genreName, 12)} {releaseYears[i],5} {prices[i],11:F2} {hoursPlayed[i],7} {ratings[i],7} {Fit(matchedFields, 24)}");
+            }
+            else
+            {
+                Console.WriteLine(
+                    $"{ids[i],4} {Fit(titles[i], 22)} {Fit(studios[i], 16)} {Fit(genreName, 12)} {releaseYears[i],5} {prices[i],11:F2} {hoursPlayed[i],7} {ratings[i],7}");
+            }
         }
 
+        static void ShowGames(
+            int[] ids,
+            string[] titles,
+            string[] studios,
+            int[] genreIds,
+            int[] releaseYears,
+            double[] prices,
+            int[] hoursPlayed,
+            int[] ratings,
+            int count,
+            int[] catIds,
+            string[] catNames,
+            int catCount)
+        {
+            Console.WriteLine("=== Усі ігри в бібліотеці ===");
+
+            if (count == 0)
+            {
+                Console.WriteLine("Записів поки немає.");
+                return;
+            }
+
+            PrintGamesHeader();
+            for (int i = 0; i < count; i++)
+            {
+                PrintGameRow(ids, titles, studios, genreIds, releaseYears, prices, hoursPlayed, ratings, i, catIds, catNames, catCount);
+            }
+            Console.WriteLine(new string('-', 94));
+            Console.WriteLine($"Усього записів: {count}.");
+        }
+
+        static bool MatchesQuery(string source, string query, bool startsWithOnly)
+        {
+            if (startsWithOnly)
+            {
+                return source.StartsWith(query, StringComparison.OrdinalIgnoreCase);
+            }
+
+            return source.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0;
+        }
+
+        static string BuildMatchedFieldsLabel(
+            string title,
+            string studio,
+            string genreName,
+            string query,
+            bool startsWithOnly)
+        {
+            string matched = string.Empty;
+
+            if (MatchesQuery(title, query, startsWithOnly))
+            {
+                matched += "Назва";
+            }
+
+            if (MatchesQuery(studio, query, startsWithOnly))
+            {
+                matched += matched.Length > 0 ? ", Студія" : "Студія";
+            }
+
+            if (MatchesQuery(genreName, query, startsWithOnly))
+            {
+                matched += matched.Length > 0 ? ", Жанр" : "Жанр";
+            }
+
+            return matched;
+        }
+
+        // Пошук без урахування регістру й пробілів одразу за всіма текстовими полями
         static void SearchByText(
             int[] ids,
             string[] titles,
@@ -587,7 +792,7 @@ namespace GameLibrary
             string[] catNames,
             int catCount)
         {
-            Console.WriteLine("=== Пошук за частиною тексту ===");
+            Console.WriteLine("=== Пошук за текстом (усі текстові поля) ===");
 
             if (count == 0)
             {
@@ -595,28 +800,39 @@ namespace GameLibrary
                 return;
             }
 
-            int fieldChoice = ReadInt("Шукати за: 1 — назвою гри, 2 — студією: ", 1, 2);
-            string query = ReadText("Введіть фрагмент тексту для пошуку: ");
+            Console.Write("Введіть пошуковий запит: ");
+            string query = Normalize(Console.ReadLine());
+
+            if (query.Length == 0)
+            {
+                Console.WriteLine("Помилка: пошуковий запит порожній або містить лише пробіли.");
+                return;
+            }
+
+            Console.WriteLine("Режим пошуку:");
+            Console.WriteLine("1 — будь-де в тексті");
+            Console.WriteLine("2 — лише з початку значення");
+            int mode = ReadInt("Оберіть режим (1–2): ", 1, 2);
+            bool startsWithOnly = mode == 2;
 
             int foundCount = 0;
             bool headerPrinted = false;
 
             for (int i = 0; i < count; i++)
             {
-                bool isMatch = fieldChoice == 1
-                    ? titles[i].Contains(query)
-                    : studios[i].Contains(query);
+                string genreName = GetCategoryNameById(catIds, catNames, catCount, genreIds[i]);
+                string matchedFields = BuildMatchedFieldsLabel(titles[i], studios[i], genreName, query, startsWithOnly);
 
-                if (isMatch)
+                if (matchedFields.Length > 0)
                 {
                     if (!headerPrinted)
                     {
                         Console.WriteLine();
-                        PrintGamesHeader();
+                        PrintGamesHeader(showMatchedColumn: true);
                         headerPrinted = true;
                     }
 
-                    PrintGameRow(ids, titles, studios, genreIds, releaseYears, prices, hoursPlayed, ratings, i, catIds, catNames, catCount);
+                    PrintGameRow(ids, titles, studios, genreIds, releaseYears, prices, hoursPlayed, ratings, i, catIds, catNames, catCount, matchedFields);
                     foundCount++;
                 }
             }
@@ -627,7 +843,7 @@ namespace GameLibrary
                 return;
             }
 
-            Console.WriteLine(new string('-', 94));
+            Console.WriteLine(new string('-', 119));
             Console.WriteLine($"Знайдено записів: {foundCount}.");
         }
 
@@ -725,8 +941,8 @@ namespace GameLibrary
 
             Console.WriteLine($"Редагування запису №{ids[index]} (номер не редагується). Натисніть Enter, щоб залишити поточне значення.");
 
-            titles[index] = ReadOptionalText($"Назва [{titles[index]}]: ", titles[index]);
-            studios[index] = ReadOptionalText($"Студія [{studios[index]}]: ", studios[index]);
+            titles[index] = ReadOptionalValidatedText($"Назва [{titles[index]}]: ", 2, 80, titles[index]);
+            studios[index] = ReadOptionalValidatedText($"Студія [{studios[index]}]: ", 2, 50, studios[index]);
             genreIds[index] = SelectActiveCategory(catIds, catNames, catActive, catCount, allowEmptyKeepCurrent: true, currentGenreId: genreIds[index]);
             releaseYears[index] = ReadOptionalInt($"Рік виходу (1970–2026) [{releaseYears[index]}]: ", 1970, 2026, releaseYears[index]);
             prices[index] = ReadOptionalDouble($"Ціна, грн (0–20000) [{prices[index]:F2}]: ", 0, 20000, prices[index]);
@@ -736,7 +952,7 @@ namespace GameLibrary
             Console.WriteLine($"Запис №{ids[index]} успішно оновлено.");
         }
 
-        static void DeleteGame(
+        static void AddGame(
             int[] ids,
             string[] titles,
             string[] studios,
@@ -745,52 +961,51 @@ namespace GameLibrary
             double[] prices,
             int[] hoursPlayed,
             int[] ratings,
-            ref int count)
+            ref int count,
+            ref int nextId,
+            int[] catIds,
+            string[] catNames,
+            bool[] catActive,
+            int catCount)
         {
-            Console.WriteLine("=== Видалення запису ===");
-
-            if (count == 0)
+            if (count == Capacity)
             {
-                Console.WriteLine("Сховище порожнє, видаляти нічого.");
+                Console.WriteLine("Сховище заповнене, видаліть щось зайве.");
                 return;
             }
 
-            int id = ReadInt("Введіть номер запису (ID) для видалення: ", 1, int.MaxValue);
-            int index = FindIndexById(ids, count, id);
-
-            if (index == -1)
+            int selectedGenreId = SelectActiveCategory(catIds, catNames, catActive, catCount, allowEmptyKeepCurrent: false, currentGenreId: 0);
+            if (selectedGenreId == -1)
             {
-                Console.WriteLine($"Запису з номером №{id} не знайдено.");
                 return;
             }
 
-            Console.Write($"Справді видалити запис №{ids[index]} («{titles[index]}»)? (так/ні): ");
-            string? confirm = Console.ReadLine();
+            Console.WriteLine("=== Додавання нової гри ===");
+            string title = ReadValidatedText("Назва гри: ", 2, 80);
+            string studio = ReadValidatedText("Студія-розробник: ", 2, 50);
+            int year = ReadInt("Рік виходу (1970–2026): ", 1970, 2026);
+            double price = ReadDouble("Ціна, грн (0–20000): ", 0, 20000);
+            int hours = ReadInt("Годин награно (0–100000): ", 0, 100000);
+            int rating = ReadInt("Оцінка (1–10): ", 1, 10);
 
-            if (confirm == null || confirm.Trim().ToLower() != "так")
-            {
-                Console.WriteLine("Видалення скасовано.");
-                return;
-            }
+            ids[count] = nextId;
+            titles[count] = title;
+            studios[count] = studio;
+            genreIds[count] = selectedGenreId;
+            releaseYears[count] = year;
+            prices[count] = price;
+            hoursPlayed[count] = hours;
+            ratings[count] = rating;
 
-            for (int i = index; i < count - 1; i++)
-            {
-                ids[i] = ids[i + 1];
-                titles[i] = titles[i + 1];
-                studios[i] = studios[i + 1];
-                genreIds[i] = genreIds[i + 1];
-                releaseYears[i] = releaseYears[i + 1];
-                prices[i] = prices[i + 1];
-                hoursPlayed[i] = hoursPlayed[i + 1];
-                ratings[i] = ratings[i + 1];
-            }
+            count++;
+            nextId++;
 
-            count--;
-            Console.WriteLine($"Запис №{id} видалено. Залишилося записів: {count}.");
+            string genreName = GetCategoryNameById(catIds, catNames, catCount, selectedGenreId);
+            Console.WriteLine($"Додано гру №{ids[count - 1]}: «{titles[count - 1]}» ({genreName}).");
         }
 
         // ==========================================
-        // ПІДСУМКИ ТА БАЗОВІ МЕТОДИ ОБЛІКУ
+        // ПІДСУМКИ, ТЕСТОВІ ДАНІ ТА ДОПОМІЖНІ МЕТОДИ
         // ==========================================
 
         static void CalculateLibrarySummary(
@@ -872,7 +1087,7 @@ namespace GameLibrary
             Console.WriteLine($"Середня ціна: {averagePrice:F2} грн");
         }
 
-        static void AddGame(
+        static void SeedTestGames(
             int[] ids,
             string[] titles,
             string[] studios,
@@ -885,200 +1100,60 @@ namespace GameLibrary
             ref int nextId,
             int[] catIds,
             string[] catNames,
-            bool[] catActive,
             int catCount)
-        {
-            if (count == Capacity)
-            {
-                Console.WriteLine("Сховище заповнене, видаліть щось зайве.");
-                return;
-            }
-
-            int selectedGenreId = SelectActiveCategory(catIds, catNames, catActive, catCount, allowEmptyKeepCurrent: false, currentGenreId: 0);
-            if (selectedGenreId == -1)
-            {
-                return;
-            }
-
-            Console.WriteLine("=== Додавання нової гри ===");
-            string title = ReadText("Назва гри: ");
-            string studio = ReadText("Студія-розробник: ");
-            int year = ReadInt("Рік виходу (1970–2026): ", 1970, 2026);
-            double price = ReadDouble("Ціна, грн (0–20000): ", 0, 20000);
-            int hours = ReadInt("Годин награно (0–100000): ", 0, 100000);
-            int rating = ReadInt("Оцінка (1–10): ", 1, 10);
-
-            ids[count] = nextId;
-            titles[count] = title;
-            studios[count] = studio;
-            genreIds[count] = selectedGenreId;
-            releaseYears[count] = year;
-            prices[count] = price;
-            hoursPlayed[count] = hours;
-            ratings[count] = rating;
-
-            count++;
-            nextId++;
-
-            Console.WriteLine($"Додано гру №{ids[count - 1]}: «{titles[count - 1]}» ({GetCategoryNameById(catIds, catNames, catCount, selectedGenreId)}).");
-        }
-
-        static void ShowGames(
-            int[] ids,
-            string[] titles,
-            string[] studios,
-            int[] genreIds,
-            int[] releaseYears,
-            double[] prices,
-            int[] hoursPlayed,
-            int[] ratings,
-            int count,
-            int[] catIds,
-            string[] catNames,
-            int catCount)
-        {
-            Console.WriteLine("=== Бібліотека ігор ===");
-
-            if (count == 0)
-            {
-                Console.WriteLine("Записів поки немає.");
-                return;
-            }
-
-            PrintGamesHeader();
-
-            for (int i = 0; i < count; i++)
-            {
-                PrintGameRow(ids, titles, studios, genreIds, releaseYears, prices, hoursPlayed, ratings, i, catIds, catNames, catCount);
-            }
-
-            Console.WriteLine(new string('-', 94));
-            Console.WriteLine($"Записів: {count}.");
-
-            CalculateLibraryTotals(prices, hoursPlayed, count, out double totalSpent, out int totalHours);
-            Console.WriteLine($"Загальні витрати на бібліотеку: {totalSpent:F2} грн");
-            Console.WriteLine($"Загальна кількість награних годин: {totalHours} год");
-        }
-
-        static void CalculateLibraryTotals(double[] prices, int[] hoursPlayed, int count, out double totalSpent, out int totalHours)
-        {
-            totalSpent = 0;
-            totalHours = 0;
-
-            if (count == 0)
-            {
-                return;
-            }
-
-            for (int i = 0; i < count; i++)
-            {
-                totalSpent += prices[i];
-                totalHours += hoursPlayed[i];
-            }
-        }
-
-        static void SeedTestGames(
-            int[] ids,
-            string[] titles,
-            string[] studios,
-            int[] genreIds,
-            int[] releaseYears,
-            double[] prices,
-            int[] hoursPlayed,
-            int[] ratings,
-            ref int count,
-            ref int nextId)
         {
             string[] sampleTitles =
             {
                 "The Witcher 3",
-                "Dota 2",
-                "Dead by Daylight",
                 "Cyberpunk 2077",
-                "S.T.A.L.K.E.R. 2",
+                "Civilization VI",
+                "Dota 2",
+                "Resident Evil 4",
                 "Hades"
             };
-
             string[] sampleStudios =
             {
                 "CD Projekt Red",
-                "Valve",
-                "Behaviour",
                 "CD Projekt Red",
-                "GSC Game World",
+                "Firaxis Games",
+                "Valve",
+                "Capcom",
                 "Supergiant Games"
             };
-
-            int[] sampleGenres = { 1, 4, 5, 1, 2, 6 };
-            int[] sampleYears = { 2015, 2013, 2016, 2020, 2024, 2020 };
-            double[] samplePrices = { 899.00, 0.00, 429.00, 1099.00, 1399.00, 515.00 };
-            int[] sampleHours = { 185, 1420, 96, 130, 74, 65 };
-            int[] sampleRatings = { 10, 9, 8, 9, 9, 10 };
+            int[] sampleGenres = { 1, 1, 3, 4, 5, 6 };
+            int[] sampleYears = { 2015, 2020, 2016, 2013, 2023, 2020 };
+            double[] samplePrices = { 599.00, 1199.00, 899.00, 0.00, 1499.00, 499.00 };
+            int[] sampleHours = { 140, 85, 210, 950, 32, 64 };
+            int[] sampleRatings = { 10, 9, 9, 8, 9, 10 };
 
             int added = 0;
-
-            for (int i = 0; i < sampleTitles.Length; i++)
+            for (int i = 0; i < sampleTitles.Length && count < Capacity; i++)
             {
-                if (count == Capacity)
-                {
-                    Console.WriteLine("Сховище заповнене, додано лише частину тестових записів.");
-                    break;
-                }
+                int genreId = FindCategoryIndexById(catIds, catCount, sampleGenres[i]) != -1
+                    ? sampleGenres[i]
+                    : (catCount > 0 ? catIds[0] : 0);
 
-                ids[count] = nextId;
-                titles[count] = sampleTitles[i];
-                studios[count] = sampleStudios[i];
-                genreIds[count] = sampleGenres[i];
+                ids[count] = nextId++;
+                titles[count] = Normalize(sampleTitles[i]);
+                studios[count] = Normalize(sampleStudios[i]);
+                genreIds[count] = genreId;
                 releaseYears[count] = sampleYears[i];
                 prices[count] = samplePrices[i];
                 hoursPlayed[count] = sampleHours[i];
                 ratings[count] = sampleRatings[i];
-
                 count++;
-                nextId++;
                 added++;
             }
 
-            Console.WriteLine($"Додано тестових записів: {added}. Усього в бібліотеці: {count}.");
+            Console.WriteLine($"Додано тестових записів: {added} (усього у бібліотеці: {count}).");
         }
 
         static void ShowAbout()
         {
-            Console.WriteLine("=== Довідка про програму ===");
+            Console.WriteLine("=== Про проєкт ===");
             Console.WriteLine("Тема: Бібліотека комп'ютерних ігор");
-            Console.WriteLine("Головна сутність: Гра");
-            Console.WriteLine("Довідник: Жанр (код, назва, активність)");
-            Console.WriteLine("Поля гри: Код (int), Назва (string), Студія (string), Код жанру (int),");
-            Console.WriteLine("          Рік виходу (int), Ціна (double), Годин награно (int), Оцінка (int)");
-        }
-
-        static string ReadText(string prompt)
-        {
-            while (true)
-            {
-                Console.Write(prompt);
-                string? input = Console.ReadLine();
-
-                if (!string.IsNullOrWhiteSpace(input))
-                {
-                    return input.Trim();
-                }
-
-                Console.WriteLine("Помилка: рядок не може бути порожнім.");
-            }
-        }
-
-        static string ReadOptionalText(string prompt, string currentValue)
-        {
-            Console.Write(prompt);
-            string? input = Console.ReadLine();
-
-            if (string.IsNullOrWhiteSpace(input))
-            {
-                return currentValue;
-            }
-
-            return input.Trim();
+            Console.WriteLine("Лабораторна робота № 13: Обробка рядків і символів засобами стандартної бібліотеки");
+            Console.WriteLine("Репозиторій: https://github.com/LevelingC/Game_library");
         }
 
         static double ReadOptionalDouble(string prompt, double min, double max, double currentValue)
