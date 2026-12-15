@@ -8,6 +8,7 @@ namespace GameLibrary
     {
         const int Capacity = 100;
         const int CatCapacity = 20;
+        const int UserCapacity = 50;
         const int RatingCols = 10; // Оцінки 1..10 -> індекси стовпців 0..9
 
         static void Main(string[] args)
@@ -36,55 +37,125 @@ namespace GameLibrary
             int catCount = 0;
             int nextCatId = 1;
 
+            // Паралельні масиви фіксованої довжини третьої сутності — "Користувач"
+            int[] userIds = new int[UserCapacity];
+            string[] logins = new string[UserCapacity];
+            int[] passwordHashes = new int[UserCapacity];
+            string[] fullNames = new string[UserCapacity];
+            string[] roles = new string[UserCapacity];
+            bool[] userActive = new bool[UserCapacity];
+            int userCount = 0;
+            int nextUserId = 1;
+            int currentUserIndex = -1;
+
             SeedDefaultCategories(catIds, catNames, catActive, ref catCount, ref nextCatId);
+            EnsureDefaultAdmin(userIds, logins, passwordHashes, fullNames, roles, userActive, ref userCount, ref nextUserId);
 
             bool running = true;
 
             while (running)
             {
-                ShowMenu();
+                if (currentUserIndex < 0)
+                {
+                    ShowAuthMenu();
+                    string? authChoice = Console.ReadLine();
+                    Console.WriteLine();
+
+                    switch (authChoice)
+                    {
+                        case "1":
+                            currentUserIndex = Login(logins, passwordHashes, userActive, userCount);
+                            if (currentUserIndex >= 0)
+                            {
+                                Console.WriteLine($"Вхід успішний. Вітаємо, {fullNames[currentUserIndex]} ({roles[currentUserIndex]})!");
+                                Pause();
+                            }
+                            else
+                            {
+                                Pause();
+                            }
+                            break;
+
+                        case "2":
+                            Register(userIds, logins, passwordHashes, fullNames, roles, userActive, ref userCount, ref nextUserId);
+                            Pause();
+                            break;
+
+                        case "0":
+                            running = false;
+                            Console.WriteLine("До побачення!");
+                            break;
+
+                        default:
+                            ShowInvalidMenuChoice();
+                            Pause();
+                            break;
+                    }
+
+                    continue;
+                }
+
+                string currentRole = roles[currentUserIndex];
+                bool isAdmin = currentRole == "адміністратор";
+
+                ShowMenu(logins[currentUserIndex], fullNames[currentUserIndex], currentRole, isAdmin);
                 string? choice = Console.ReadLine();
                 Console.WriteLine();
+
+                if (choice == "0")
+                {
+                    currentUserIndex = -1;
+                    Console.WriteLine("Ви вийшли з акаунта.");
+                    Pause();
+                    continue;
+                }
+
+                if (!isAdmin && (choice == "2" || choice == "5" || choice == "7" || choice == "12" || choice == "14"))
+                {
+                    Console.WriteLine("Доступ заборонено: ця дія доступна лише адміністратору.");
+                    Pause();
+                    continue;
+                }
 
                 switch (choice)
                 {
                     case "1":
-                        ShowGames(ids, titles, studios, genreIds, releaseYears, prices, hoursPlayed, ratings, count, catIds, catNames, catCount);
+                        ShowGames(ids, titles, studios, genreIds, releaseYears, prices, hoursPlayed, ratings, count, catIds, catNames, catCount, currentUserIndex, userActive, userCount);
                         Pause();
                         break;
 
                     case "2":
-                        AddGame(ids, titles, studios, genreIds, releaseYears, prices, hoursPlayed, ratings, ref count, ref nextId, catIds, catNames, catActive, catCount);
+                        AddGame(ids, titles, studios, genreIds, releaseYears, prices, hoursPlayed, ratings, ref count, ref nextId, catIds, catNames, catActive, catCount, currentUserIndex, roles, userActive, userCount);
                         Pause();
                         break;
 
                     case "3":
-                        SearchByText(ids, titles, studios, genreIds, releaseYears, prices, hoursPlayed, ratings, count, catIds, catNames, catCount);
+                        SearchByText(ids, titles, studios, genreIds, releaseYears, prices, hoursPlayed, ratings, count, catIds, catNames, catCount, currentUserIndex, userActive, userCount);
                         Pause();
                         break;
 
                     case "4":
-                        SearchByPriceRange(ids, titles, studios, genreIds, releaseYears, prices, hoursPlayed, ratings, count, catIds, catNames, catCount);
+                        SearchByPriceRange(ids, titles, studios, genreIds, releaseYears, prices, hoursPlayed, ratings, count, catIds, catNames, catCount, currentUserIndex, userActive, userCount);
                         Pause();
                         break;
 
                     case "5":
-                        EditGame(ids, titles, studios, genreIds, releaseYears, prices, hoursPlayed, ratings, count, catIds, catNames, catActive, catCount);
+                        EditGame(ids, titles, studios, genreIds, releaseYears, prices, hoursPlayed, ratings, count, catIds, catNames, catActive, catCount, currentUserIndex, roles, userActive, userCount);
                         Pause();
                         break;
 
                     case "6":
-                        ShowGridMenu(genreIds, prices, ratings, count, catIds, catNames, catCount);
+                        ShowGridMenu(genreIds, prices, ratings, count, catIds, catNames, catCount, currentUserIndex, userActive, userCount);
                         Pause();
                         break;
 
                     case "7":
-                        ManageCategories(catIds, catNames, catActive, ref catCount, ref nextCatId);
+                        ManageCategories(catIds, catNames, catActive, ref catCount, ref nextCatId, currentUserIndex, roles, userActive, userCount);
                         Pause();
                         break;
 
                     case "8":
-                        ShowSummaryStats(ids, prices, count);
+                        ShowSummaryStats(ids, prices, count, currentUserIndex, userActive, userCount);
                         Pause();
                         break;
 
@@ -96,7 +167,7 @@ namespace GameLibrary
                         break;
 
                     case "12":
-                        SeedTestGames(ids, titles, studios, genreIds, releaseYears, prices, hoursPlayed, ratings, ref count, ref nextId, catIds, catNames, catCount);
+                        SeedTestGames(ids, titles, studios, genreIds, releaseYears, prices, hoursPlayed, ratings, ref count, ref nextId, catIds, catNames, catCount, currentUserIndex, roles, userActive, userCount);
                         Pause();
                         break;
 
@@ -105,9 +176,19 @@ namespace GameLibrary
                         Pause();
                         break;
 
-                    case "0":
-                        running = false;
-                        Console.WriteLine("До побачення!");
+                    case "14":
+                        ShowUsers(userIds, logins, fullNames, roles, userActive, userCount, currentUserIndex);
+                        Pause();
+                        break;
+
+                    case "15":
+                        ChangePassword(passwordHashes, userActive, userCount, currentUserIndex);
+                        Pause();
+                        break;
+
+                    case "16":
+                        AnalyzeStringBytes(currentUserIndex, userActive, userCount);
+                        Pause();
                         break;
 
                     default:
@@ -118,25 +199,53 @@ namespace GameLibrary
             }
         }
 
-        // Головне меню
-        static void ShowMenu()
+        // Меню входу та реєстрації
+        static void ShowAuthMenu()
+        {
+            Console.WriteLine("=== Бібліотека комп'ютерних ігор — Вхід ===");
+            Console.WriteLine("1 — увійти");
+            Console.WriteLine("2 — зареєструватися");
+            Console.WriteLine("0 — вихід");
+            Console.Write("Ваш вибір: ");
+        }
+
+        // Головне меню з урахуванням ролі
+        static void ShowMenu(string login, string fullName, string role, bool isAdmin)
         {
             Console.WriteLine("=== Бібліотека комп'ютерних ігор ===");
-            Console.WriteLine("Користувач: Леонід");
+            Console.WriteLine($"Користувач: {fullName} ({login}) | Роль: {role}");
             Console.WriteLine("1 — показати всі записи");
-            Console.WriteLine("2 — додати запис");
+            if (isAdmin)
+            {
+                Console.WriteLine("2 — додати запис");
+            }
             Console.WriteLine("3 — знайти за частиною тексту");
             Console.WriteLine("4 — знайти за діапазоном ціни");
-            Console.WriteLine("5 — змінити запис за номером");
+            if (isAdmin)
+            {
+                Console.WriteLine("5 — змінити запис за номером");
+            }
             Console.WriteLine("6 — зведена таблиця (жанри x оцінки)");
-            Console.WriteLine("7 — довідник жанрів (перегляд / додавання / вимкнення)");
+            if (isAdmin)
+            {
+                Console.WriteLine("7 — довідник жанрів (перегляд / додавання / вимкнення)");
+            }
             Console.WriteLine("8 — підсумки бібліотеки");
             Console.WriteLine("9 — зберегти у файл");
             Console.WriteLine("10 — завантажити з файлу");
             Console.WriteLine("11 — експорт у CSV");
-            Console.WriteLine("12 — заповнити тестовими даними (6 ігор)");
+            if (isAdmin)
+            {
+                Console.WriteLine("12 — заповнити тестовими даними (6 ігор)");
+            }
             Console.WriteLine("13 — інформація про проєкт");
-            Console.WriteLine("0 — вихід");
+            if (isAdmin)
+            {
+                Console.WriteLine("14 — переглянути користувачів");
+            }
+            Console.WriteLine("15 — змінити пароль");
+            Console.WriteLine("16 — дослід кодів символів та UTF-8");
+            Console.WriteLine("0 — вийти з акаунта");
             Console.Write("Ваш вибір: ");
         }
 
@@ -146,6 +255,274 @@ namespace GameLibrary
             Console.WriteLine("\nНатисніть будь-яку клавішу для повернення в меню...");
             Console.ReadKey(true);
             Console.Clear();
+        }
+
+        // ==========================================
+        // КОРИСТУВАЧІ, ПАРОЛЬ ТА РОЛІ (ЛР №14)
+        // ==========================================
+
+        static bool IsSessionValid(int currentUserIndex, bool[] userActive, int userCount)
+        {
+            if (currentUserIndex < 0 || currentUserIndex >= userCount || !userActive[currentUserIndex])
+            {
+                Console.WriteLine("Доступ заборонено: виконайте вхід у систему.");
+                return false;
+            }
+
+            return true;
+        }
+
+        static bool HasAdminAccess(int currentUserIndex, string[] roles, bool[] userActive, int userCount)
+        {
+            if (!IsSessionValid(currentUserIndex, userActive, userCount))
+            {
+                return false;
+            }
+
+            if (roles[currentUserIndex] != "адміністратор")
+            {
+                Console.WriteLine("Доступ заборонено: дія доступна лише адміністратору.");
+                return false;
+            }
+
+            return true;
+        }
+
+        static void EnsureDefaultAdmin(
+            int[] userIds,
+            string[] logins,
+            int[] passwordHashes,
+            string[] fullNames,
+            string[] roles,
+            bool[] userActive,
+            ref int userCount,
+            ref int nextUserId)
+        {
+            if (userCount > 0 || userCount >= UserCapacity)
+            {
+                return;
+            }
+
+            userIds[userCount] = nextUserId++;
+            logins[userCount] = "admin";
+            passwordHashes[userCount] = PasswordHash("admin123");
+            fullNames[userCount] = "Адміністратор Системи";
+            roles[userCount] = "адміністратор";
+            userActive[userCount] = true;
+            userCount++;
+        }
+
+        static int PasswordHash(string password)
+        {
+            int hash = 7;
+            for (int i = 0; i < password.Length; i++)
+            {
+                hash = hash * 31 + (int)password[i];
+            }
+            return hash;
+        }
+
+        static string ReadPassword(string prompt)
+        {
+            Console.Write(prompt);
+            string password = "";
+
+            while (true)
+            {
+                ConsoleKeyInfo key = Console.ReadKey(true);
+
+                if (key.Key == ConsoleKey.Enter)
+                {
+                    Console.WriteLine();
+                    return password;
+                }
+
+                if (key.Key == ConsoleKey.Backspace)
+                {
+                    if (password.Length > 0)
+                    {
+                        password = password.Substring(0, password.Length - 1);
+                        Console.Write("\b \b");
+                    }
+                    continue;
+                }
+
+                if (!char.IsControl(key.KeyChar))
+                {
+                    password += key.KeyChar;
+                    Console.Write("*");
+                }
+            }
+        }
+
+        static bool Register(
+            int[] userIds,
+            string[] logins,
+            int[] passwordHashes,
+            string[] fullNames,
+            string[] roles,
+            bool[] userActive,
+            ref int userCount,
+            ref int nextUserId)
+        {
+            Console.WriteLine("=== Реєстрація користувача ===");
+
+            if (userCount == UserCapacity)
+            {
+                Console.WriteLine("Сховище користувачів заповнене.");
+                return false;
+            }
+
+            string login = ReadValidatedText("Логін: ", 3, 20);
+
+            for (int i = 0; i < userCount; i++)
+            {
+                if (logins[i].ToLower() == login.ToLower())
+                {
+                    Console.WriteLine("Такий логін уже зайнятий.");
+                    return false;
+                }
+            }
+
+            string password = ReadPassword("Пароль (мін. 4 символи): ");
+            if (password.Length < 4)
+            {
+                Console.WriteLine("Пароль закороткий (потрібно щонайменше 4 символи).");
+                return false;
+            }
+
+            string fullName = ReadValidatedText("Прізвище та ім'я: ", 2, 50);
+
+            userIds[userCount] = nextUserId++;
+            logins[userCount] = login;
+            passwordHashes[userCount] = PasswordHash(password);
+            fullNames[userCount] = fullName;
+            roles[userCount] = "користувач";
+            userActive[userCount] = true;
+            userCount++;
+
+            Console.WriteLine($"Користувача «{login}» зареєстровано з роллю «користувач».");
+            return true;
+        }
+
+        static int Login(string[] logins, int[] passwordHashes, bool[] userActive, int userCount)
+        {
+            Console.WriteLine("=== Вхід у систему ===");
+            Console.Write("Логін: ");
+            string login = Normalize(Console.ReadLine());
+            string password = ReadPassword("Пароль: ");
+            int hash = PasswordHash(password);
+
+            for (int i = 0; i < userCount; i++)
+            {
+                if (logins[i].ToLower() == login.ToLower()
+                    && passwordHashes[i] == hash
+                    && userActive[i])
+                {
+                    return i;
+                }
+            }
+
+            Console.WriteLine("Неправильний логін або пароль.");
+            return -1;
+        }
+
+        static void ChangePassword(int[] passwordHashes, bool[] userActive, int userCount, int currentUserIndex)
+        {
+            if (!IsSessionValid(currentUserIndex, userActive, userCount))
+            {
+                return;
+            }
+
+            Console.WriteLine("=== Зміна пароля ===");
+            string currentPass = ReadPassword("Поточний пароль: ");
+
+            if (PasswordHash(currentPass) != passwordHashes[currentUserIndex])
+            {
+                Console.WriteLine("Неправильний поточний пароль.");
+                return;
+            }
+
+            string newPass1 = ReadPassword("Новий пароль (мін. 4 символи): ");
+            if (newPass1.Length < 4)
+            {
+                Console.WriteLine("Новий пароль закороткий (потрібно щонайменше 4 символи).");
+                return;
+            }
+
+            string newPass2 = ReadPassword("Повторіть новий пароль: ");
+            if (newPass1 != newPass2)
+            {
+                Console.WriteLine("Нові паролі не збігаються.");
+                return;
+            }
+
+            passwordHashes[currentUserIndex] = PasswordHash(newPass1);
+            Console.WriteLine("Пароль успішно змінено.");
+        }
+
+        static void ShowUsers(
+            int[] userIds,
+            string[] logins,
+            string[] fullNames,
+            string[] roles,
+            bool[] userActive,
+            int userCount,
+            int currentUserIndex)
+        {
+            if (!HasAdminAccess(currentUserIndex, roles, userActive, userCount))
+            {
+                return;
+            }
+
+            Console.WriteLine("=== Довідник користувачів ===");
+            Console.WriteLine($"{"Код",4} {"Логін",-18} {"Прізвище та ім'я",-26} {"Роль",-15} {"Активний",-9}");
+            Console.WriteLine(new string('-', 76));
+
+            for (int i = 0; i < userCount; i++)
+            {
+                string activeLabel = userActive[i] ? "так" : "ні";
+                Console.WriteLine($"{userIds[i],4} {Fit(logins[i], 18)} {Fit(fullNames[i], 26)} {Fit(roles[i], 15)} {activeLabel,-9}");
+            }
+        }
+
+        // ==========================================
+        // ДОСЛІД КОДІВ СИМВОЛІВ ТА UTF-8 (ЛР №14)
+        // ==========================================
+
+        static void AnalyzeStringBytes(int currentUserIndex, bool[] userActive, int userCount)
+        {
+            if (!IsSessionValid(currentUserIndex, userActive, userCount))
+            {
+                return;
+            }
+
+            Console.WriteLine("=== Дослід кодів символів та UTF-8 ===");
+            Console.Write("Введіть рядок: ");
+            string text = Console.ReadLine() ?? string.Empty;
+
+            Console.WriteLine();
+            Console.WriteLine($"{"Символ",-10} {"Код",-10} {"Байт (UTF-8)",-14}");
+            Console.WriteLine(new string('-', 36));
+
+            int i = 0;
+            int symbolCount = 0;
+
+            while (i < text.Length)
+            {
+                int codePoint = char.ConvertToUtf32(text, i);
+                string unit = char.ConvertFromUtf32(codePoint);
+                int byteCount = Encoding.UTF8.GetByteCount(unit);
+                string label = unit == " " ? "[пробіл]" : unit;
+
+                Console.WriteLine($"{Fit(label, 10),-10} {codePoint,-10} {byteCount,-14}");
+                symbolCount++;
+                i += char.IsSurrogatePair(text, i) ? 2 : 1;
+            }
+
+            Console.WriteLine(new string('-', 36));
+            Console.WriteLine($"Кількість символів (Unicode): {symbolCount} (char.Length: {text.Length})");
+            Console.WriteLine($"Обсяг у UTF-8 (GetByteCount): {Encoding.UTF8.GetByteCount(text)} байт");
         }
 
         // ==========================================
@@ -329,8 +706,17 @@ namespace GameLibrary
             string[] catNames,
             bool[] catActive,
             ref int catCount,
-            ref int nextCatId)
+            ref int nextCatId,
+            int currentUserIndex,
+            string[] roles,
+            bool[] userActive,
+            int userCount)
         {
+            if (!HasAdminAccess(currentUserIndex, roles, userActive, userCount))
+            {
+                return;
+            }
+
             Console.WriteLine("=== Довідник жанрів ===");
             Console.WriteLine("1 — переглянути всі позиції довідника");
             Console.WriteLine("2 — додати новий жанр");
@@ -531,8 +917,16 @@ namespace GameLibrary
             int count,
             int[] catIds,
             string[] catNames,
-            int catCount)
+            int catCount,
+            int currentUserIndex,
+            bool[] userActive,
+            int userCount)
         {
+            if (!IsSessionValid(currentUserIndex, userActive, userCount))
+            {
+                return;
+            }
+
             Console.WriteLine("=== Зведена таблиця (Жанри x Оцінки 1..10) ===");
             Console.WriteLine("1 — кількість записів");
             Console.WriteLine("2 — сума цін (грн)");
@@ -721,8 +1115,16 @@ namespace GameLibrary
             int count,
             int[] catIds,
             string[] catNames,
-            int catCount)
+            int catCount,
+            int currentUserIndex,
+            bool[] userActive,
+            int userCount)
         {
+            if (!IsSessionValid(currentUserIndex, userActive, userCount))
+            {
+                return;
+            }
+
             Console.WriteLine("=== Усі ігри в бібліотеці ===");
 
             if (count == 0)
@@ -790,8 +1192,16 @@ namespace GameLibrary
             int count,
             int[] catIds,
             string[] catNames,
-            int catCount)
+            int catCount,
+            int currentUserIndex,
+            bool[] userActive,
+            int userCount)
         {
+            if (!IsSessionValid(currentUserIndex, userActive, userCount))
+            {
+                return;
+            }
+
             Console.WriteLine("=== Пошук за текстом (усі текстові поля) ===");
 
             if (count == 0)
@@ -859,8 +1269,16 @@ namespace GameLibrary
             int count,
             int[] catIds,
             string[] catNames,
-            int catCount)
+            int catCount,
+            int currentUserIndex,
+            bool[] userActive,
+            int userCount)
         {
+            if (!IsSessionValid(currentUserIndex, userActive, userCount))
+            {
+                return;
+            }
+
             Console.WriteLine("=== Пошук за діапазоном ціни ===");
 
             if (count == 0)
@@ -920,8 +1338,17 @@ namespace GameLibrary
             int[] catIds,
             string[] catNames,
             bool[] catActive,
-            int catCount)
+            int catCount,
+            int currentUserIndex,
+            string[] roles,
+            bool[] userActive,
+            int userCount)
         {
+            if (!HasAdminAccess(currentUserIndex, roles, userActive, userCount))
+            {
+                return;
+            }
+
             Console.WriteLine("=== Зміна запису ===");
 
             if (count == 0)
@@ -966,8 +1393,17 @@ namespace GameLibrary
             int[] catIds,
             string[] catNames,
             bool[] catActive,
-            int catCount)
+            int catCount,
+            int currentUserIndex,
+            string[] roles,
+            bool[] userActive,
+            int userCount)
         {
+            if (!HasAdminAccess(currentUserIndex, roles, userActive, userCount))
+            {
+                return;
+            }
+
             if (count == Capacity)
             {
                 Console.WriteLine("Сховище заповнене, видаліть щось зайве.");
@@ -1058,8 +1494,13 @@ namespace GameLibrary
             averagePrice = totalPrice / count;
         }
 
-        static void ShowSummaryStats(int[] ids, double[] prices, int count)
+        static void ShowSummaryStats(int[] ids, double[] prices, int count, int currentUserIndex, bool[] userActive, int userCount)
         {
+            if (!IsSessionValid(currentUserIndex, userActive, userCount))
+            {
+                return;
+            }
+
             Console.WriteLine("=== Підсумки бібліотеки (за ціною ігор) ===");
 
             if (count == 0)
@@ -1100,8 +1541,17 @@ namespace GameLibrary
             ref int nextId,
             int[] catIds,
             string[] catNames,
-            int catCount)
+            int catCount,
+            int currentUserIndex,
+            string[] roles,
+            bool[] userActive,
+            int userCount)
         {
+            if (!HasAdminAccess(currentUserIndex, roles, userActive, userCount))
+            {
+                return;
+            }
+
             string[] sampleTitles =
             {
                 "The Witcher 3",
@@ -1152,7 +1602,7 @@ namespace GameLibrary
         {
             Console.WriteLine("=== Про проєкт ===");
             Console.WriteLine("Тема: Бібліотека комп'ютерних ігор");
-            Console.WriteLine("Лабораторна робота № 13: Обробка рядків і символів засобами стандартної бібліотеки");
+            Console.WriteLine("Лабораторна робота № 14: Дослідження кодів символів та обсягу тексту в ASCII, Unicode, UTF-8");
             Console.WriteLine("Репозиторій: https://github.com/LevelingC/Game_library");
         }
 
