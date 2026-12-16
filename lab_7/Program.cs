@@ -12,6 +12,9 @@ namespace GameLibrary
         const int UserCapacity = 50;
         const int RatingCols = 10; // Оцінки 1..10 -> індекси стовпців 0..9
 
+        const string CsvSeparator = ";";
+        const int CsvColumns = 8; // Номер;Назва;Студія;КодЖанру;Рік;Ціна;Годин;Оцінка
+
         static bool hasUnsavedChanges = false;
 
         static void Main(string[] args)
@@ -211,7 +214,11 @@ namespace GameLibrary
                         break;
 
                     case "11":
-                        ShowNotImplemented();
+                        CsvMenu(
+                            ids, titles, studios, genreIds, releaseYears, prices, hoursPlayed, ratings,
+                            ref count, ref nextId,
+                            catIds, catNames, catCount,
+                            currentUserIndex, userActive, userCount, roles);
                         Pause();
                         break;
 
@@ -263,6 +270,7 @@ namespace GameLibrary
             Console.WriteLine($"  Довідник жанрів: {PathTo("genres.txt")}");
             Console.WriteLine($"  Записи ігор:     {PathTo("games.txt")}");
             Console.WriteLine($"  Користувачі:     {PathTo("users.txt")}");
+            Console.WriteLine($"  CSV-файл ігор:   {PathTo("games.csv")}");
         }
 
         static void SaveAllMenu(
@@ -698,6 +706,376 @@ namespace GameLibrary
             Console.WriteLine($"Завантажено користувачів: {userCount} з users.txt.");
         }
 
+        // ==========================================
+        // ЕКСПОРТ ТА ІМПОРТ CSV (ЛР №16)
+        // ==========================================
+
+        static void CsvMenu(
+            int[] ids, string[] titles, string[] studios, int[] genreIds,
+            int[] releaseYears, double[] prices, int[] hoursPlayed, int[] ratings,
+            ref int count, ref int nextId,
+            int[] catIds, string[] catNames, int catCount,
+            int currentUserIndex, bool[] userActive, int userCount, string[] roles)
+        {
+            if (!IsSessionValid(currentUserIndex, userActive, userCount))
+            {
+                return;
+            }
+
+            Console.WriteLine("=== Робота з CSV (games.csv) ===");
+            Console.WriteLine("1 — експортувати ігри у CSV");
+            Console.WriteLine("2 — імпортувати ігри з CSV");
+            Console.Write("Оберіть дію (1–2): ");
+            string? action = Console.ReadLine()?.Trim();
+            Console.WriteLine();
+
+            if (action == "1")
+            {
+                ExportGamesCsv(ids, titles, studios, genreIds, releaseYears, prices, hoursPlayed, ratings, count);
+            }
+            else if (action == "2")
+            {
+                if (!HasAdminAccess(currentUserIndex, roles, userActive, userCount))
+                {
+                    return;
+                }
+
+                ImportGamesCsv(
+                    ids, titles, studios, genreIds, releaseYears, prices, hoursPlayed, ratings,
+                    ref count, ref nextId, catIds, catCount);
+            }
+            else
+            {
+                Console.WriteLine("Невідома дія.");
+            }
+        }
+
+        static string EscapeCsv(string? value)
+        {
+            if (string.IsNullOrEmpty(value))
+            {
+                return string.Empty;
+            }
+
+            bool needQuotes = value.Contains(CsvSeparator)
+                              || value.Contains("\"")
+                              || value.Contains("\n")
+                              || value.Contains("\r");
+
+            if (!needQuotes)
+            {
+                return value;
+            }
+
+            // Спочатку подвоюємо внутрішні лапки, потім огортаємо у зовнішні
+            return "\"" + value.Replace("\"", "\"\"") + "\"";
+        }
+
+        // Розбір рядка CSV на масив фіксованої довжини з підтримкою лапок і подвоєних лапок
+        static bool TrySplitCsvLine(string line, out string[] fields)
+        {
+            fields = new string[CsvColumns];
+            int fieldIndex = 0;
+            bool inQuotes = false;
+            StringBuilder current = new StringBuilder();
+
+            for (int i = 0; i < line.Length; i++)
+            {
+                char ch = line[i];
+
+                if (ch == '"')
+                {
+                    if (inQuotes && i + 1 < line.Length && line[i + 1] == '"')
+                    {
+                        current.Append('"');
+                        i++;
+                    }
+                    else
+                    {
+                        inQuotes = !inQuotes;
+                    }
+                }
+                else if (!inQuotes && ch.ToString() == CsvSeparator)
+                {
+                    if (fieldIndex >= CsvColumns - 1)
+                    {
+                        fields = new string[fieldIndex + 2];
+                        return false;
+                    }
+
+                    fields[fieldIndex] = current.ToString();
+                    fieldIndex++;
+                    current.Clear();
+                }
+                else
+                {
+                    current.Append(ch);
+                }
+            }
+
+            if (inQuotes)
+            {
+                return false;
+            }
+
+            if (fieldIndex != CsvColumns - 1)
+            {
+                fields = new string[fieldIndex + 1];
+                return false;
+            }
+
+            fields[fieldIndex] = current.ToString();
+            return true;
+        }
+
+        static void ExportGamesCsv(
+            int[] ids, string[] titles, string[] studios, int[] genreIds,
+            int[] releaseYears, double[] prices, int[] hoursPlayed, int[] ratings, int count)
+        {
+            string path = PathTo("games.csv");
+            string[] lines = new string[count + 1];
+
+            lines[0] = string.Join(CsvSeparator,
+                "Номер", "Назва", "Студія", "КодЖанру", "Рік", "Ціна", "Годин", "Оцінка");
+
+            for (int i = 0; i < count; i++)
+            {
+                lines[i + 1] = string.Join(CsvSeparator,
+                    ids[i].ToString(CultureInfo.InvariantCulture),
+                    EscapeCsv(titles[i]),
+                    EscapeCsv(studios[i]),
+                    genreIds[i].ToString(CultureInfo.InvariantCulture),
+                    releaseYears[i].ToString(CultureInfo.InvariantCulture),
+                    prices[i].ToString("F2", CultureInfo.InvariantCulture),
+                    hoursPlayed[i].ToString(CultureInfo.InvariantCulture),
+                    ratings[i].ToString(CultureInfo.InvariantCulture));
+            }
+
+            try
+            {
+                File.WriteAllLines(path, lines, new UTF8Encoding(encoderShouldEmitUTF8Identifier: true));
+                Console.WriteLine($"Експортовано записів: {count}");
+                Console.WriteLine($"Файл: {path}");
+            }
+            catch (DirectoryNotFoundException)
+            {
+                Console.WriteLine("Помилка: папки для збереження файлу не існує.");
+            }
+            catch (UnauthorizedAccessException)
+            {
+                Console.WriteLine("Помилка: немає прав на запис у цей файл або папку.");
+            }
+            catch (IOException ex)
+            {
+                Console.WriteLine($"Не вдалося записати CSV: {ex.Message}");
+                Console.WriteLine("Можливо, файл відкритий у Excel або LibreOffice.");
+            }
+        }
+
+        static void ImportGamesCsv(
+            int[] ids, string[] titles, string[] studios, int[] genreIds,
+            int[] releaseYears, double[] prices, int[] hoursPlayed, int[] ratings,
+            ref int count, ref int nextId, int[] validCatIds, int catCount)
+        {
+            string path = PathTo("games.csv");
+            string[] lines;
+
+            try
+            {
+                lines = File.ReadAllLines(path, Encoding.UTF8);
+            }
+            catch (FileNotFoundException)
+            {
+                Console.WriteLine($"Помилка: файл не знайдено ({path}).");
+                return;
+            }
+            catch (DirectoryNotFoundException)
+            {
+                Console.WriteLine("Помилка: вказаної папки не існує.");
+                return;
+            }
+            catch (UnauthorizedAccessException)
+            {
+                Console.WriteLine("Помилка: немає прав на читання цього файлу.");
+                return;
+            }
+            catch (IOException ex)
+            {
+                Console.WriteLine($"Не вдалося прочитати CSV: {ex.Message}");
+                Console.WriteLine("Можливо, файл заблокований іншою програмою.");
+                return;
+            }
+
+            Console.WriteLine("Режим імпорту:");
+            Console.WriteLine("1 — додати до наявних записів");
+            Console.WriteLine("2 — замінити всі наявні записи");
+            Console.Write("Ваш вибір: ");
+            string mode = (Console.ReadLine() ?? "1").Trim();
+
+            if (mode == "2")
+            {
+                count = 0;
+            }
+            else if (mode != "1")
+            {
+                Console.WriteLine("Невідомий вибір. Використано режим «додати до наявних».");
+            }
+
+            int startIndex = 0;
+            if (lines.Length > 0)
+            {
+                string firstLine = lines[0].TrimStart('\uFEFF');
+                if (TrySplitCsvLine(firstLine, out string[] firstFields))
+                {
+                    if (!int.TryParse(firstFields[0].Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out _))
+                    {
+                        startIndex = 1; // Перший рядок — заголовок
+                    }
+                }
+                else if (firstLine.Length > 0 && !char.IsDigit(firstLine[0]))
+                {
+                    startIndex = 1;
+                }
+            }
+
+            int maxId = 0;
+            for (int i = 0; i < count; i++)
+            {
+                if (ids[i] > maxId)
+                {
+                    maxId = ids[i];
+                }
+            }
+
+            int readRows = 0;
+            int acceptedRows = 0;
+            int rejectedRows = 0;
+            int overflowRows = 0;
+
+            string[] rejectReasons = new string[lines.Length];
+            int rejectCount = 0;
+
+            for (int i = startIndex; i < lines.Length; i++)
+            {
+                int lineNumber = i + 1;
+                string raw = lines[i];
+
+                if (string.IsNullOrWhiteSpace(raw))
+                {
+                    continue;
+                }
+
+                readRows++;
+
+                if (!TrySplitCsvLine(raw, out string[] parts))
+                {
+                    rejectedRows++;
+                    rejectReasons[rejectCount++] = $"рядок {lineNumber}: полів {parts.Length} замість {CsvColumns} або незакриті лапки";
+                    continue;
+                }
+
+                if (!int.TryParse(parts[0].Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int id))
+                {
+                    rejectedRows++;
+                    rejectReasons[rejectCount++] = $"рядок {lineNumber}: «{parts[0].Trim()}» не є числом (Номер)";
+                    continue;
+                }
+
+                string title = Normalize(parts[1]);
+                string studio = Normalize(parts[2]);
+                if (title.Length == 0 || studio.Length == 0)
+                {
+                    rejectedRows++;
+                    rejectReasons[rejectCount++] = $"рядок {lineNumber}: порожня назва гри або студія";
+                    continue;
+                }
+
+                if (!int.TryParse(parts[3].Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int genreId)
+                    || FindCategoryIndexById(validCatIds, catCount, genreId) == -1)
+                {
+                    rejectedRows++;
+                    rejectReasons[rejectCount++] = $"рядок {lineNumber}: невідомий код жанру «{parts[3].Trim()}»";
+                    continue;
+                }
+
+                if (!int.TryParse(parts[4].Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int year)
+                    || year < 1970 || year > 2026)
+                {
+                    rejectedRows++;
+                    rejectReasons[rejectCount++] = $"рядок {lineNumber}: некоректний рік «{parts[4].Trim()}»";
+                    continue;
+                }
+
+                if (!double.TryParse(parts[5].Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out double price)
+                    || price < 0 || price > 20000)
+                {
+                    rejectedRows++;
+                    rejectReasons[rejectCount++] = $"рядок {lineNumber}: некоректна ціна «{parts[5].Trim()}»";
+                    continue;
+                }
+
+                if (!int.TryParse(parts[6].Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int hours)
+                    || hours < 0 || hours > 100000)
+                {
+                    rejectedRows++;
+                    rejectReasons[rejectCount++] = $"рядок {lineNumber}: некоректна кількість годин «{parts[6].Trim()}»";
+                    continue;
+                }
+
+                if (!int.TryParse(parts[7].Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int rating)
+                    || rating < 1 || rating > 10)
+                {
+                    rejectedRows++;
+                    rejectReasons[rejectCount++] = $"рядок {lineNumber}: некоректна оцінка «{parts[7].Trim()}»";
+                    continue;
+                }
+
+                if (count >= Capacity)
+                {
+                    overflowRows++;
+                    continue;
+                }
+
+                ids[count] = id;
+                titles[count] = title;
+                studios[count] = studio;
+                genreIds[count] = genreId;
+                releaseYears[count] = year;
+                prices[count] = price;
+                hoursPlayed[count] = hours;
+                ratings[count] = rating;
+                count++;
+                acceptedRows++;
+
+                if (id > maxId)
+                {
+                    maxId = id;
+                }
+            }
+
+            nextId = maxId + 1;
+            if (acceptedRows > 0 || mode == "2")
+            {
+                hasUnsavedChanges = true;
+            }
+
+            Console.WriteLine();
+            Console.WriteLine("=== Звіт про імпорт CSV ===");
+            Console.WriteLine($"Прочитано рядків: {readRows}");
+            Console.WriteLine($"Прийнято: {acceptedRows}");
+            Console.WriteLine($"Відкинуто: {rejectedRows}");
+
+            for (int i = 0; i < rejectCount; i++)
+            {
+                Console.WriteLine($"  - {rejectReasons[i]}");
+            }
+
+            if (overflowRows > 0)
+            {
+                Console.WriteLine($"Не помістилося через ліміт сховища ({Capacity}): {overflowRows}");
+            }
+        }
+
         // Меню входу та реєстрації
         static void ShowAuthMenu()
         {
@@ -736,7 +1114,7 @@ namespace GameLibrary
             Console.WriteLine("8 — підсумки бібліотеки");
             Console.WriteLine("9 — зберегти у файл");
             Console.WriteLine("10 — завантажити з файлу");
-            Console.WriteLine("11 — експорт у CSV");
+            Console.WriteLine("11 — CSV (експорт / імпорт)");
             if (isAdmin)
             {
                 Console.WriteLine("12 — заповнити тестовими даними (6 ігор)");
@@ -2117,7 +2495,7 @@ namespace GameLibrary
         {
             Console.WriteLine("=== Про проєкт ===");
             Console.WriteLine("Тема: Бібліотека комп'ютерних ігор");
-            Console.WriteLine("Лабораторна робота № 15: Читання та запис текстових файлів");
+            Console.WriteLine("Лабораторна робота № 16: Обробка даних формату CSV з опрацюванням винятків");
             Console.WriteLine("Репозиторій: https://github.com/LevelingC/Game_library");
         }
 
@@ -2233,4 +2611,4 @@ namespace GameLibrary
             Console.WriteLine("Немає такого пункту. Спробуйте ще раз.");
         }
     }
-}   
+}
