@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Globalization;
+using System.IO;
 using System.Text;
 
 namespace GameLibrary
@@ -10,6 +11,8 @@ namespace GameLibrary
         const int CatCapacity = 20;
         const int UserCapacity = 50;
         const int RatingCols = 10; // Оцінки 1..10 -> індекси стовпців 0..9
+
+        static bool hasUnsavedChanges = false;
 
         static void Main(string[] args)
         {
@@ -48,9 +51,24 @@ namespace GameLibrary
             int nextUserId = 1;
             int currentUserIndex = -1;
 
-            SeedDefaultCategories(catIds, catNames, catActive, ref catCount, ref nextCatId);
-            EnsureDefaultAdmin(userIds, logins, passwordHashes, fullNames, roles, userActive, ref userCount, ref nextUserId);
+            // Виводимо повні шляхи до файлів даних при старті
+            PrintDataPaths();
+            Console.WriteLine();
 
+            // Заповнюємо базові значення перед завантаженням файлів
+            SeedDefaultCategories(catIds, catNames, catActive, ref catCount, ref nextCatId);
+
+            // Автоматичне завантаження усіх трьох сутностей у правильному порядку:
+            // 1) довідник жанрів, 2) ігри, 3) користувачі
+            LoadAll(
+                ids, titles, studios, genreIds, releaseYears, prices, hoursPlayed, ratings, ref count, ref nextId,
+                catIds, catNames, catActive, ref catCount, ref nextCatId,
+                userIds, logins, passwordHashes, fullNames, roles, userActive, ref userCount, ref nextUserId);
+
+            EnsureDefaultAdmin(userIds, logins, passwordHashes, fullNames, roles, userActive, ref userCount, ref nextUserId);
+            hasUnsavedChanges = false;
+
+            Console.WriteLine();
             bool running = true;
 
             while (running)
@@ -77,13 +95,22 @@ namespace GameLibrary
                             break;
 
                         case "2":
-                            Register(userIds, logins, passwordHashes, fullNames, roles, userActive, ref userCount, ref nextUserId);
+                            if (Register(userIds, logins, passwordHashes, fullNames, roles, userActive, ref userCount, ref nextUserId))
+                            {
+                                hasUnsavedChanges = true;
+                            }
                             Pause();
                             break;
 
                         case "0":
-                            running = false;
-                            Console.WriteLine("До побачення!");
+                            if (PromptSaveIfUnsaved(
+                                ids, titles, studios, genreIds, releaseYears, prices, hoursPlayed, ratings, count,
+                                catIds, catNames, catActive, catCount,
+                                userIds, logins, passwordHashes, fullNames, roles, userActive, userCount))
+                            {
+                                running = false;
+                                Console.WriteLine("До побачення!");
+                            }
                             break;
 
                         default:
@@ -104,9 +131,15 @@ namespace GameLibrary
 
                 if (choice == "0")
                 {
-                    currentUserIndex = -1;
-                    Console.WriteLine("Ви вийшли з акаунта.");
-                    Pause();
+                    if (PromptSaveIfUnsaved(
+                        ids, titles, studios, genreIds, releaseYears, prices, hoursPlayed, ratings, count,
+                        catIds, catNames, catActive, catCount,
+                        userIds, logins, passwordHashes, fullNames, roles, userActive, userCount))
+                    {
+                        currentUserIndex = -1;
+                        Console.WriteLine("Ви вийшли з акаунта.");
+                        Pause();
+                    }
                     continue;
                 }
 
@@ -160,7 +193,23 @@ namespace GameLibrary
                         break;
 
                     case "9":
+                        SaveAllMenu(
+                            ids, titles, studios, genreIds, releaseYears, prices, hoursPlayed, ratings, count,
+                            catIds, catNames, catActive, catCount,
+                            userIds, logins, passwordHashes, fullNames, roles, userActive, userCount,
+                            currentUserIndex, userActive);
+                        Pause();
+                        break;
+
                     case "10":
+                        LoadAllMenu(
+                            ids, titles, studios, genreIds, releaseYears, prices, hoursPlayed, ratings, ref count, ref nextId,
+                            catIds, catNames, catActive, ref catCount, ref nextCatId,
+                            userIds, logins, passwordHashes, fullNames, roles, userActive, ref userCount, ref nextUserId,
+                            ref currentUserIndex);
+                        Pause();
+                        break;
+
                     case "11":
                         ShowNotImplemented();
                         Pause();
@@ -199,6 +248,456 @@ namespace GameLibrary
             }
         }
 
+        // ==========================================
+        // ЗБЕРЕЖЕННЯ ТА ЗАВАНТАЖЕННЯ ФАЙЛІВ (ЛР №15)
+        // ==========================================
+
+        static string PathTo(string name)
+        {
+            return Path.Combine(AppContext.BaseDirectory, name);
+        }
+
+        static void PrintDataPaths()
+        {
+            Console.WriteLine("Шляхи до файлів даних:");
+            Console.WriteLine($"  Довідник жанрів: {PathTo("genres.txt")}");
+            Console.WriteLine($"  Записи ігор:     {PathTo("games.txt")}");
+            Console.WriteLine($"  Користувачі:     {PathTo("users.txt")}");
+        }
+
+        static void SaveAllMenu(
+            int[] ids, string[] titles, string[] studios, int[] genreIds,
+            int[] releaseYears, double[] prices, int[] hoursPlayed, int[] ratings, int count,
+            int[] catIds, string[] catNames, bool[] catActive, int catCount,
+            int[] userIds, string[] logins, int[] passwordHashes, string[] fullNames,
+            string[] roles, bool[] userActive, int userCount,
+            int currentUserIndex, bool[] sessionActive)
+        {
+            if (!IsSessionValid(currentUserIndex, sessionActive, userCount))
+            {
+                return;
+            }
+
+            Console.WriteLine("=== Збереження даних у текстові файли ===");
+            SaveAll(
+                ids, titles, studios, genreIds, releaseYears, prices, hoursPlayed, ratings, count,
+                catIds, catNames, catActive, catCount,
+                userIds, logins, passwordHashes, fullNames, roles, userActive, userCount);
+        }
+
+        static void LoadAllMenu(
+            int[] ids, string[] titles, string[] studios, int[] genreIds,
+            int[] releaseYears, double[] prices, int[] hoursPlayed, int[] ratings, ref int count, ref int nextId,
+            int[] catIds, string[] catNames, bool[] catActive, ref int catCount, ref int nextCatId,
+            int[] userIds, string[] logins, int[] passwordHashes, string[] fullNames,
+            string[] roles, bool[] userActive, ref int userCount, ref int nextUserId,
+            ref int currentUserIndex)
+        {
+            if (!IsSessionValid(currentUserIndex, userActive, userCount))
+            {
+                return;
+            }
+
+            Console.WriteLine("=== Завантаження даних із текстових файлів ===");
+            LoadAll(
+                ids, titles, studios, genreIds, releaseYears, prices, hoursPlayed, ratings, ref count, ref nextId,
+                catIds, catNames, catActive, ref catCount, ref nextCatId,
+                userIds, logins, passwordHashes, fullNames, roles, userActive, ref userCount, ref nextUserId);
+
+            EnsureDefaultAdmin(userIds, logins, passwordHashes, fullNames, roles, userActive, ref userCount, ref nextUserId);
+            currentUserIndex = -1;
+            hasUnsavedChanges = false;
+            Console.WriteLine("Дані оновлено. Виконайте вхід знову для продовження роботи.");
+        }
+
+        static bool PromptSaveIfUnsaved(
+            int[] ids, string[] titles, string[] studios, int[] genreIds,
+            int[] releaseYears, double[] prices, int[] hoursPlayed, int[] ratings, int count,
+            int[] catIds, string[] catNames, bool[] catActive, int catCount,
+            int[] userIds, string[] logins, int[] passwordHashes, string[] fullNames,
+            string[] roles, bool[] userActive, int userCount)
+        {
+            if (!hasUnsavedChanges)
+            {
+                return true;
+            }
+
+            while (true)
+            {
+                Console.Write("Є незбережені зміни. Зберегти перед виходом? (y/n): ");
+                string ans = (Console.ReadLine() ?? string.Empty).Trim().ToLower();
+
+                if (ans == "y" || ans == "yes" || ans == "д" || ans == "так")
+                {
+                    Console.WriteLine();
+                    SaveAll(
+                        ids, titles, studios, genreIds, releaseYears, prices, hoursPlayed, ratings, count,
+                        catIds, catNames, catActive, catCount,
+                        userIds, logins, passwordHashes, fullNames, roles, userActive, userCount);
+                    return true;
+                }
+
+                if (ans == "n" || ans == "no" || ans == "н" || ans == "ні")
+                {
+                    return true;
+                }
+
+                Console.WriteLine("Введіть «y» (так) або «n» (ні).");
+            }
+        }
+
+        static void SaveAll(
+            int[] ids, string[] titles, string[] studios, int[] genreIds,
+            int[] releaseYears, double[] prices, int[] hoursPlayed, int[] ratings, int count,
+            int[] catIds, string[] catNames, bool[] catActive, int catCount,
+            int[] userIds, string[] logins, int[] passwordHashes, string[] fullNames,
+            string[] roles, bool[] userActive, int userCount)
+        {
+            bool okCats = SaveCategories(catIds, catNames, catActive, catCount);
+            bool okGames = SaveGames(ids, titles, studios, genreIds, releaseYears, prices, hoursPlayed, ratings, count);
+            bool okUsers = SaveUsers(userIds, logins, passwordHashes, fullNames, roles, userActive, userCount);
+
+            if (okCats && okGames && okUsers)
+            {
+                hasUnsavedChanges = false;
+            }
+        }
+
+        static void LoadAll(
+            int[] ids, string[] titles, string[] studios, int[] genreIds,
+            int[] releaseYears, double[] prices, int[] hoursPlayed, int[] ratings, ref int count, ref int nextId,
+            int[] catIds, string[] catNames, bool[] catActive, ref int catCount, ref int nextCatId,
+            int[] userIds, string[] logins, int[] passwordHashes, string[] fullNames,
+            string[] roles, bool[] userActive, ref int userCount, ref int nextUserId)
+        {
+            // 1. Спочатку завантажуємо довідник жанрів
+            LoadCategories(catIds, catNames, catActive, ref catCount, ref nextCatId);
+
+            // 2. Потім завантажуємо записи ігор (з перевіркою жанру у довіднику)
+            LoadGames(ids, titles, studios, genreIds, releaseYears, prices, hoursPlayed, ratings, ref count, ref nextId, catIds, catCount);
+
+            // 3. Наостанок завантажуємо користувачів
+            LoadUsers(userIds, logins, passwordHashes, fullNames, roles, userActive, ref userCount, ref nextUserId);
+        }
+
+        static bool SaveCategories(int[] catIds, string[] catNames, bool[] catActive, int catCount)
+        {
+            string path = PathTo("genres.txt");
+            string[] lines = new string[catCount];
+
+            for (int i = 0; i < catCount; i++)
+            {
+                lines[i] = catIds[i] + ";" + catNames[i] + ";" + catActive[i].ToString(CultureInfo.InvariantCulture);
+            }
+
+            try
+            {
+                File.WriteAllLines(path, lines, Encoding.UTF8);
+                Console.WriteLine($"Збережено жанрів: {catCount} ({path}).");
+                return true;
+            }
+            catch (IOException ex)
+            {
+                Console.WriteLine($"Не вдалося зберегти genres.txt: {ex.Message}");
+                return false;
+            }
+        }
+
+        static void LoadCategories(int[] catIds, string[] catNames, bool[] catActive, ref int catCount, ref int nextCatId)
+        {
+            string path = PathTo("genres.txt");
+            if (!File.Exists(path))
+            {
+                Console.WriteLine("Файл genres.txt не знайдено — використовуємо стандартний довідник.");
+                return;
+            }
+
+            string[] lines = File.ReadAllLines(path, Encoding.UTF8);
+            catCount = 0;
+            int maxId = 0;
+
+            for (int i = 0; i < lines.Length; i++)
+            {
+                if (lines[i].Trim().Length == 0)
+                {
+                    continue;
+                }
+
+                if (catCount == CatCapacity)
+                {
+                    break;
+                }
+
+                string[] parts = lines[i].Split(';');
+                if (parts.Length != 3)
+                {
+                    continue;
+                }
+
+                if (!int.TryParse(parts[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out int id))
+                {
+                    continue;
+                }
+
+                string name = Normalize(parts[1]);
+                if (name.Length == 0)
+                {
+                    continue;
+                }
+
+                if (!bool.TryParse(parts[2], out bool active))
+                {
+                    continue;
+                }
+
+                catIds[catCount] = id;
+                catNames[catCount] = name;
+                catActive[catCount] = active;
+                catCount++;
+
+                if (id > maxId)
+                {
+                    maxId = id;
+                }
+            }
+
+            nextCatId = maxId + 1;
+            Console.WriteLine($"Завантажено жанрів: {catCount} з genres.txt.");
+        }
+
+        static bool SaveGames(
+            int[] ids, string[] titles, string[] studios, int[] genreIds,
+            int[] releaseYears, double[] prices, int[] hoursPlayed, int[] ratings, int count)
+        {
+            string path = PathTo("games.txt");
+            string[] lines = new string[count];
+
+            for (int i = 0; i < count; i++)
+            {
+                lines[i] = ids[i].ToString(CultureInfo.InvariantCulture) + ";"
+                    + titles[i] + ";"
+                    + studios[i] + ";"
+                    + genreIds[i].ToString(CultureInfo.InvariantCulture) + ";"
+                    + releaseYears[i].ToString(CultureInfo.InvariantCulture) + ";"
+                    + prices[i].ToString("F2", CultureInfo.InvariantCulture) + ";"
+                    + hoursPlayed[i].ToString(CultureInfo.InvariantCulture) + ";"
+                    + ratings[i].ToString(CultureInfo.InvariantCulture);
+            }
+
+            try
+            {
+                File.WriteAllLines(path, lines, Encoding.UTF8);
+                Console.WriteLine($"Збережено ігор: {count} ({path}).");
+                return true;
+            }
+            catch (IOException ex)
+            {
+                Console.WriteLine($"Не вдалося зберегти games.txt: {ex.Message}");
+                return false;
+            }
+        }
+
+        static void LoadGames(
+            int[] ids, string[] titles, string[] studios, int[] genreIds,
+            int[] releaseYears, double[] prices, int[] hoursPlayed, int[] ratings,
+            ref int count, ref int nextId, int[] validCatIds, int catCount)
+        {
+            string path = PathTo("games.txt");
+            if (!File.Exists(path))
+            {
+                Console.WriteLine("Файл games.txt не знайдено — починаємо з порожнього списку ігор.");
+                return;
+            }
+
+            string[] lines = File.ReadAllLines(path, Encoding.UTF8);
+            count = 0;
+            int maxId = 0;
+
+            for (int i = 0; i < lines.Length; i++)
+            {
+                if (lines[i].Trim().Length == 0)
+                {
+                    continue;
+                }
+
+                if (count == Capacity)
+                {
+                    break;
+                }
+
+                string[] parts = lines[i].Split(';');
+                if (parts.Length != 8)
+                {
+                    continue;
+                }
+
+                if (!int.TryParse(parts[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out int id))
+                {
+                    continue;
+                }
+
+                string title = Normalize(parts[1]);
+                string studio = Normalize(parts[2]);
+                if (title.Length == 0 || studio.Length == 0)
+                {
+                    continue;
+                }
+
+                if (!int.TryParse(parts[3], NumberStyles.Integer, CultureInfo.InvariantCulture, out int genreId)
+                    || FindCategoryIndexById(validCatIds, catCount, genreId) == -1)
+                {
+                    continue;
+                }
+
+                if (!int.TryParse(parts[4], NumberStyles.Integer, CultureInfo.InvariantCulture, out int year)
+                    || year < 1970 || year > 2026)
+                {
+                    continue;
+                }
+
+                if (!double.TryParse(parts[5], NumberStyles.Float, CultureInfo.InvariantCulture, out double price)
+                    || price < 0 || price > 20000)
+                {
+                    continue;
+                }
+
+                if (!int.TryParse(parts[6], NumberStyles.Integer, CultureInfo.InvariantCulture, out int hours)
+                    || hours < 0 || hours > 100000)
+                {
+                    continue;
+                }
+
+                if (!int.TryParse(parts[7], NumberStyles.Integer, CultureInfo.InvariantCulture, out int rating)
+                    || rating < 1 || rating > 10)
+                {
+                    continue;
+                }
+
+                ids[count] = id;
+                titles[count] = title;
+                studios[count] = studio;
+                genreIds[count] = genreId;
+                releaseYears[count] = year;
+                prices[count] = price;
+                hoursPlayed[count] = hours;
+                ratings[count] = rating;
+                count++;
+
+                if (id > maxId)
+                {
+                    maxId = id;
+                }
+            }
+
+            nextId = maxId + 1;
+            Console.WriteLine($"Завантажено ігор: {count} з games.txt.");
+        }
+
+        static bool SaveUsers(
+            int[] userIds, string[] logins, int[] passwordHashes, string[] fullNames,
+            string[] roles, bool[] userActive, int userCount)
+        {
+            string path = PathTo("users.txt");
+            string[] lines = new string[userCount];
+
+            for (int i = 0; i < userCount; i++)
+            {
+                lines[i] = userIds[i].ToString(CultureInfo.InvariantCulture) + ";"
+                    + logins[i] + ";"
+                    + passwordHashes[i].ToString(CultureInfo.InvariantCulture) + ";"
+                    + fullNames[i] + ";"
+                    + roles[i] + ";"
+                    + userActive[i].ToString(CultureInfo.InvariantCulture);
+            }
+
+            try
+            {
+                File.WriteAllLines(path, lines, Encoding.UTF8);
+                Console.WriteLine($"Збережено користувачів: {userCount} ({path}).");
+                return true;
+            }
+            catch (IOException ex)
+            {
+                Console.WriteLine($"Не вдалося зберегти users.txt: {ex.Message}");
+                return false;
+            }
+        }
+
+        static void LoadUsers(
+            int[] userIds, string[] logins, int[] passwordHashes, string[] fullNames,
+            string[] roles, bool[] userActive, ref int userCount, ref int nextUserId)
+        {
+            string path = PathTo("users.txt");
+            if (!File.Exists(path))
+            {
+                Console.WriteLine("Файл users.txt не знайдено — буде створено акаунт адміністратора.");
+                return;
+            }
+
+            string[] lines = File.ReadAllLines(path, Encoding.UTF8);
+            userCount = 0;
+            int maxId = 0;
+
+            for (int i = 0; i < lines.Length; i++)
+            {
+                if (lines[i].Trim().Length == 0)
+                {
+                    continue;
+                }
+
+                if (userCount == UserCapacity)
+                {
+                    break;
+                }
+
+                string[] parts = lines[i].Split(';');
+                if (parts.Length != 6)
+                {
+                    continue;
+                }
+
+                if (!int.TryParse(parts[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out int id))
+                {
+                    continue;
+                }
+
+                string login = Normalize(parts[1]);
+                string fullName = Normalize(parts[3]);
+                string role = Normalize(parts[4]);
+
+                if (login.Length == 0 || fullName.Length == 0 || role.Length == 0)
+                {
+                    continue;
+                }
+
+                if (!int.TryParse(parts[2], NumberStyles.Integer, CultureInfo.InvariantCulture, out int hash))
+                {
+                    continue;
+                }
+
+                if (!bool.TryParse(parts[5], out bool active))
+                {
+                    continue;
+                }
+
+                userIds[userCount] = id;
+                logins[userCount] = login;
+                passwordHashes[userCount] = hash;
+                fullNames[userCount] = fullName;
+                roles[userCount] = role;
+                userActive[userCount] = active;
+                userCount++;
+
+                if (id > maxId)
+                {
+                    maxId = id;
+                }
+            }
+
+            nextUserId = maxId + 1;
+            Console.WriteLine($"Завантажено користувачів: {userCount} з users.txt.");
+        }
+
         // Меню входу та реєстрації
         static void ShowAuthMenu()
         {
@@ -214,6 +713,10 @@ namespace GameLibrary
         {
             Console.WriteLine("=== Бібліотека комп'ютерних ігор ===");
             Console.WriteLine($"Користувач: {fullName} ({login}) | Роль: {role}");
+            if (hasUnsavedChanges)
+            {
+                Console.WriteLine("Увага: є незбережені зміни!");
+            }
             Console.WriteLine("1 — показати всі записи");
             if (isAdmin)
             {
@@ -298,7 +801,15 @@ namespace GameLibrary
             ref int userCount,
             ref int nextUserId)
         {
-            if (userCount > 0 || userCount >= UserCapacity)
+            for (int i = 0; i < userCount; i++)
+            {
+                if (logins[i].ToLower() == "admin")
+                {
+                    return;
+                }
+            }
+
+            if (userCount >= UserCapacity)
             {
                 return;
             }
@@ -458,6 +969,7 @@ namespace GameLibrary
             }
 
             passwordHashes[currentUserIndex] = PasswordHash(newPass1);
+            hasUnsavedChanges = true;
             Console.WriteLine("Пароль успішно змінено.");
         }
 
@@ -529,7 +1041,6 @@ namespace GameLibrary
         // ОБРОБКА РЯДКІВ, ПЕРЕВІРКА ТА ФОРМАТУВАННЯ
         // ==========================================
 
-        // Прибирає пробіли по краях та стискає повторні пробіли до одного
         static string Normalize(string? input)
         {
             if (string.IsNullOrWhiteSpace(input))
@@ -546,7 +1057,6 @@ namespace GameLibrary
             return result;
         }
 
-        // Перевіряє довжину, наявність щонайменше 2 літер і допустимі символи (літери, пробіл, '-', '\'')
         static bool IsValidTextField(string value, int minLen, int maxLen, out string errorMessage)
         {
             errorMessage = string.Empty;
@@ -591,7 +1101,6 @@ namespace GameLibrary
             return true;
         }
 
-        // Зчитує нормалізований та перевірений за змістом текстовий рядок
         static string ReadValidatedText(string prompt, int minLen, int maxLen)
         {
             while (true)
@@ -608,7 +1117,6 @@ namespace GameLibrary
             }
         }
 
-        // Зчитує необов'язковий текстовий рядок (Enter залишає поточне значення)
         static string ReadOptionalValidatedText(string prompt, int minLen, int maxLen, string currentValue)
         {
             while (true)
@@ -631,7 +1139,6 @@ namespace GameLibrary
             }
         }
 
-        // Доповнює короткий рядок пробілами або обрізає задовгий до width із символом '…'
         static string Fit(string? value, int width)
         {
             if (width <= 0)
@@ -804,6 +1311,7 @@ namespace GameLibrary
             catCount++;
             nextCatId++;
 
+            hasUnsavedChanges = true;
             Console.WriteLine($"Додано жанр №{catIds[catCount - 1]}: «{catNames[catCount - 1]}».");
         }
 
@@ -832,6 +1340,7 @@ namespace GameLibrary
             }
 
             catActive[index] = !catActive[index];
+            hasUnsavedChanges = true;
             string stateText = catActive[index] ? "активним" : "вимкненим";
             Console.WriteLine($"Жанр №{catIds[index]} («{catNames[index]}») тепер позначено як {stateText}.");
         }
@@ -1179,7 +1688,6 @@ namespace GameLibrary
             return matched;
         }
 
-        // Пошук без урахування регістру й пробілів одразу за всіма текстовими полями
         static void SearchByText(
             int[] ids,
             string[] titles,
@@ -1376,6 +1884,7 @@ namespace GameLibrary
             hoursPlayed[index] = ReadOptionalInt($"Годин награно (0–100000) [{hoursPlayed[index]}]: ", 0, 100000, hoursPlayed[index]);
             ratings[index] = ReadOptionalInt($"Оцінка (1–10) [{ratings[index]}]: ", 1, 10, ratings[index]);
 
+            hasUnsavedChanges = true;
             Console.WriteLine($"Запис №{ids[index]} успішно оновлено.");
         }
 
@@ -1435,6 +1944,7 @@ namespace GameLibrary
 
             count++;
             nextId++;
+            hasUnsavedChanges = true;
 
             string genreName = GetCategoryNameById(catIds, catNames, catCount, selectedGenreId);
             Console.WriteLine($"Додано гру №{ids[count - 1]}: «{titles[count - 1]}» ({genreName}).");
@@ -1595,6 +2105,11 @@ namespace GameLibrary
                 added++;
             }
 
+            if (added > 0)
+            {
+                hasUnsavedChanges = true;
+            }
+
             Console.WriteLine($"Додано тестових записів: {added} (усього у бібліотеці: {count}).");
         }
 
@@ -1602,7 +2117,7 @@ namespace GameLibrary
         {
             Console.WriteLine("=== Про проєкт ===");
             Console.WriteLine("Тема: Бібліотека комп'ютерних ігор");
-            Console.WriteLine("Лабораторна робота № 14: Дослідження кодів символів та обсягу тексту в ASCII, Unicode, UTF-8");
+            Console.WriteLine("Лабораторна робота № 15: Читання та запис текстових файлів");
             Console.WriteLine("Репозиторій: https://github.com/LevelingC/Game_library");
         }
 
@@ -1618,7 +2133,7 @@ namespace GameLibrary
                     return currentValue;
                 }
 
-                if (!double.TryParse(input, out double value))
+                if (!double.TryParse(input, NumberStyles.Float, CultureInfo.InvariantCulture, out double value))
                 {
                     Console.WriteLine("Помилка: введіть числове значення або натисніть Enter.");
                     continue;
@@ -1646,7 +2161,7 @@ namespace GameLibrary
                     return currentValue;
                 }
 
-                if (!int.TryParse(input, out int value))
+                if (!int.TryParse(input, NumberStyles.Integer, CultureInfo.InvariantCulture, out int value))
                 {
                     Console.WriteLine("Помилка: введіть ціле число або натисніть Enter.");
                     continue;
@@ -1669,7 +2184,7 @@ namespace GameLibrary
                 Console.Write(prompt);
                 string? input = Console.ReadLine();
 
-                if (!double.TryParse(input, out double value))
+                if (!double.TryParse(input, NumberStyles.Float, CultureInfo.InvariantCulture, out double value))
                 {
                     Console.WriteLine("Помилка: введіть числове значення.");
                     continue;
@@ -1692,7 +2207,7 @@ namespace GameLibrary
                 Console.Write(prompt);
                 string? input = Console.ReadLine();
 
-                if (!int.TryParse(input, out int value))
+                if (!int.TryParse(input, NumberStyles.Integer, CultureInfo.InvariantCulture, out int value))
                 {
                     Console.WriteLine("Помилка: введіть ціле число.");
                     continue;
@@ -1718,4 +2233,4 @@ namespace GameLibrary
             Console.WriteLine("Немає такого пункту. Спробуйте ще раз.");
         }
     }
-}
+}   
